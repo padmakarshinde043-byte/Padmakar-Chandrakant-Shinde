@@ -979,8 +979,8 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
               }}
               className={`my-1.5 px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-bold rounded-md border whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
                 activeJumpTab === 'correction'
-                  ? 'bg-[#c2410c] text-white border-[#c2410c] ring-2 ring-amber-400/70'
-                  : 'bg-orange-50 text-[#9a3412] border-orange-300 hover:bg-[#c2410c] hover:text-white'
+                  ? 'bg-[#193568] text-white border-[#193568] ring-2 ring-amber-400/70'
+                  : 'bg-[#193568]/10 text-[#193568] border-[#193568]/35 hover:bg-[#193568] hover:text-white'
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -992,13 +992,14 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                 setActiveJumpTab('register');
                 formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
-              className={`px-2.5 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`my-1.5 px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-extrabold rounded-md border-2 whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
                 activeJumpTab === 'register'
-                  ? 'border-[#193568] text-[#193568] bg-white'
-                  : 'border-transparent text-slate-600 hover:text-[#193568]'
+                  ? 'bg-[#11254a] text-white border-amber-400 ring-2 ring-amber-400/70'
+                  : 'bg-[#193568] text-white border-amber-400/80 hover:bg-[#11254a]'
               }`}
             >
-              ४. नवीन सदस्यत्व अर्ज
+              <UserCheck className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              <span>४. नवीन सदस्यत्व अर्ज</span>
             </button>
           </div>
         </div>
@@ -1316,15 +1317,15 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           </div>
         </div>
 
-        {/* 3. सदस्याची माहिती दुरुस्त करा (अर्जाची स्थिती तपासा प्रमाणेच थेट व सुटसुटीत विभाग) */}
+        {/* 3. सदस्याची माहिती दुरुस्त करा (वेबसाईटच्या #193568 निळ्या व सुवर्ण थीमशी सुसंगत) */}
         <section
           ref={correctionSectionRef}
           aria-labelledby="member-correction-heading"
-          className="scroll-mt-24 bg-white rounded-lg border-2 border-[#c2410c] shadow-md mb-8 overflow-hidden"
+          className="scroll-mt-24 bg-white rounded-lg border-2 border-[#193568] shadow-md mb-8 overflow-hidden"
         >
-          <div className="bg-gradient-to-r from-[#9a3412] via-[#c2410c] to-[#193568] border-b-2 border-amber-300 px-5 py-4 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-white/15 border border-amber-300/60 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5 text-amber-200" />
+          <div className="bg-gradient-to-r from-[#193568] to-[#11254a] border-b-2 border-amber-400 px-5 py-4 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5 text-amber-300" />
             </div>
             <h3
               id="member-correction-heading"
@@ -1334,7 +1335,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
             </h3>
           </div>
 
-          <div className="p-5 sm:p-6 bg-orange-50/35">
+          <div className="p-5 sm:p-6 bg-[#f4f7fc]/70">
             <div className="flex flex-col gap-3">
               <p className="text-sm sm:text-base text-[#193568] font-bold leading-relaxed">
                 आपला नोंदणीकृत १० अंकी मोबाईल नंबर आणि अचूक ई-मेल आयडी खालील रकान्यात प्रविष्ट करा:
@@ -1361,7 +1362,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                       if (correctionError) setCorrectionError('');
                       if (correctionNotice) setCorrectionNotice('');
                     }}
-                    className="w-full text-sm sm:text-base font-mono tabular-nums text-slate-900 bg-white border-2 border-[#c2410c]/35 focus:border-[#c2410c] rounded-md pl-10 pr-3.5 py-2.5 focus:outline-none shadow-2xs"
+                    className="w-full text-sm sm:text-base font-mono tabular-nums text-slate-900 bg-white border-2 border-[#193568]/30 focus:border-[#193568] rounded-md pl-10 pr-3.5 py-2.5 focus:outline-none shadow-2xs"
                   />
                 </div>
 
@@ -1379,16 +1380,16 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                       if (correctionError) setCorrectionError('');
                       if (correctionNotice) setCorrectionNotice('');
                     }}
-                    className="w-full text-sm sm:text-base text-slate-900 bg-white border-2 border-[#c2410c]/35 focus:border-[#c2410c] rounded-md pl-10 pr-3.5 py-2.5 focus:outline-none shadow-2xs"
+                    className="w-full text-sm sm:text-base text-slate-900 bg-white border-2 border-[#193568]/30 focus:border-[#193568] rounded-md pl-10 pr-3.5 py-2.5 focus:outline-none shadow-2xs"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={isVerifyingCorrection}
-                  className="sm:col-span-3 bg-[#c2410c] hover:bg-[#9a3412] disabled:opacity-70 text-white text-sm sm:text-base font-bold px-5 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm border border-amber-300/60"
+                  className="sm:col-span-3 bg-[#193568] hover:bg-[#11254a] disabled:opacity-70 text-white text-sm sm:text-base font-bold px-5 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm border border-amber-400/40"
                 >
-                  <ShieldCheck className="w-4 h-4 text-amber-200 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
                   <span>{isVerifyingCorrection ? 'तपासत आहे...' : 'माहिती दुरुस्त करा'}</span>
                 </button>
               </form>
