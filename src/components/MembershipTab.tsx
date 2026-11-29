@@ -1040,36 +1040,6 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                         </button>
                       )}
                     </div>
-
-                    {/* Discreet on-demand member photo/details correction link (kept understated for genuine needs only) */}
-                    <div className="pt-2.5 border-t border-slate-100 text-xs text-slate-500">
-                      {changeEligibility?.hasPending ? (
-                        <span>
-                          आपली फोटो/माहिती दुरुस्ती विनंती सध्या अ‍ॅडमिन मंजुरीसाठी प्रलंबित आहे.
-                        </span>
-                      ) : changeEligibility && changeEligibility.cooldownDaysRemaining > 0 ? (
-                        <span className="tabular-nums">
-                          माहिती दुरुस्ती नुकतीच मंजूर झाली आहे — पुढील विनंती{' '}
-                          {toEnglishDigits(changeEligibility.cooldownDaysRemaining)} दिवसांनंतर करता येईल.
-                        </span>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                          <span>फोटो किंवा माहितीमध्ये चूक आहे का?</span>
-                          <button
-                            type="button"
-                            onClick={() => setShowChangeRequestModal(true)}
-                            className="text-[#193568] hover:text-amber-700 underline underline-offset-2 font-semibold cursor-pointer"
-                          >
-                            दुरुस्ती विनंती पाठवा
-                          </button>
-                          {changeEligibility?.lastRejectedNote && (
-                            <span className="text-rose-700">
-                              · मागील शेरा: {changeEligibility.lastRejectedNote}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
                   </div>
                 </div>
               ) : (
@@ -1204,6 +1174,59 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
               <span>कोणताही अर्ज आढळला नाही. कृपया अचूक १० अंकी मोबाईल नंबर, सदस्य क्रमांक किंवा अर्ज क्रमांक तपासून पुन्हा प्रयत्न करा.</span>
             </div>
           )}
+          </div>
+        </div>
+
+        {/* Standalone Member Info & Photo Correction Section */}
+        <div className="bg-white rounded-lg border-2 border-[#193568]/40 shadow-md mb-8 overflow-hidden">
+          <div className="bg-gradient-to-r from-[#193568] to-[#11254a] border-b-2 border-amber-400 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-amber-300" />
+              </div>
+              <div>
+                <h3 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-white leading-tight tracking-tight">
+                  सदस्यत्व माहिती व फोटो दुरुस्ती विनंती
+                </h3>
+                <p className="text-xs text-amber-200/90 mt-0.5">
+                  मंजूर आजीवन सदस्यांसाठी नाव, मोबाईल, ई-मेल, पत्ता व फोटो बदलाचा स्वतंत्र पर्याय
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold text-emerald-200 bg-emerald-950/60 border border-emerald-400/40 px-3 py-1 rounded-md self-start sm:self-auto">
+              प्रथम बदल तात्काळ मंजूर
+            </span>
+          </div>
+
+          <div className="p-5 sm:p-6 bg-slate-50/70 space-y-4">
+            <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
+              आपले आजीवन सदस्यत्व मंजूर झाल्यानंतर जर नाव, मोबाईल नंबर, ई-मेल, जिल्हा, तालुका, केंद्र, पत्ता किंवा फोटोमध्ये काही दुरुस्ती करायची असेल, तर आपण खालील बटणावर क्लिक करून विनंती पाठवू शकता.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm text-slate-600">
+              <div className="bg-white p-3 rounded-md border border-slate-200 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>पहिला बदल:</strong> प्रणालीद्वारे त्वरित व तात्काळ स्वीकारला जातो.</span>
+              </div>
+              <div className="bg-white p-3 rounded-md border border-slate-200 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>दुसरा बदल पुढे:</strong> ३० दिवसांच्या कालावधीनंतर व अ‍ॅडमिन मंजुरीने शक्य.</span>
+              </div>
+              <div className="bg-white p-3 rounded-md border border-slate-200 flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>पडताळणी:</strong> मोबाईल नंबर व अचूक ई-मेल आयडी जुळणे अनिवार्य आहे.</span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setShowChangeRequestModal(true)}
+                className="bg-[#193568] hover:bg-[#11254a] text-white text-sm sm:text-base font-bold px-6 py-3 rounded-md flex items-center gap-2 transition-colors cursor-pointer shadow-sm border border-amber-400/50"
+              >
+                <ShieldCheck className="w-5 h-5 text-amber-300" />
+                <span>सदस्यत्व माहिती व फोटो दुरुस्ती अर्ज दाखल करा</span>
+              </button>
+            </div>
           </div>
         </div>
 
