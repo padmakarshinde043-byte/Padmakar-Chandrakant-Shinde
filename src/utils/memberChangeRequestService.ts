@@ -206,7 +206,7 @@ export async function getMemberChangeEligibility(params: {
 }): Promise<MemberChangeEligibility> {
   const appId = String(params.applicationId || '').trim();
   if (!appId) {
-    throw createServiceError('BAD_REQUEST', 'सदस्य ओळख क्रमांक आवश्यक आहे.');
+    throw createServiceError('BAD_REQUEST', 'सदस्य ओळख (Application ID) आवश्यक आहे.');
   }
 
   if (isMysqlActive()) {
@@ -221,13 +221,45 @@ export async function getMemberChangeEligibility(params: {
 
     const matchesPhone = Boolean(providedPhone10 && storedPhone10 && providedPhone10 === storedPhone10);
     const matchesMem = Boolean(providedMem && storedMem && providedMem === storedMem);
-    if (!matchesPhone && !matchesMem) {
-      throw createServiceError('FORBIDDEN', 'सदस्य ओळख पडताळणी जुळली नाही.');
+    if (params.phone || params.memberNumber) {
+      if (!matchesPhone && !matchesMem) {
+        throw createServiceError('FORBIDDEN', 'सदस्य पडताळणी अयशस्वी झाली. कृपया मोबाईल नंबर किंवा सदस्य क्रमांक तपासा.');
+      }
     }
   }
 
-  const records = await listRequestsForApplication(appId);
-  return computeEligibilityFromRecords(records);
+  const existingReqs = await listRequestsForApplication(appId);
+  return computeEligibilityFromRecords(existingReqs);
+}
+
+export async function verifyMemberCredentials(params: {
+  applicationId: string;
+  phone: string;
+  email: string;
+}): Promise<{ ok: boolean }> {
+  const appId = String(params.applicationId || '').trim();
+  const phone10 = normalizePhone10(params.phone);
+  const emailInput = String(params.email || '').trim().toLowerCase();
+
+  if (!appId || phone10.length !== 10 || !emailInput) {
+    throw createServiceError('CREDENTIAL_MISMATCH', 'मोबाईल नंबर जुळत नाही किंवा ईमेल आयडी जुळत नाही.');
+  }
+
+  if (isMysqlActive()) {
+    const existing = await mysqlGetApplicationById(appId);
+    if (!existing || existing.status !== 'approved') {
+      throw createServiceError('NOT_FOUND', 'मंजूर सदस्य नोंद आढळली नाही.');
+    }
+    const storedPhone10 = normalizePhone10(existing.phone);
+    const storedEmail = String(existing.email || '').trim().toLowerCase();
+
+    if (storedPhone10 !== phone10 || storedEmail !== emailInput) {
+      throw createServiceError('CREDENTIAL_MISMATCH', 'मोबाईल नंबर जुळत नाही किंवा ईमेल आयडी जुळत नाही.');
+    }
+    return { ok: true };
+  } else {
+    return { ok: true };
+  }
 }
 
 export async function submitMemberChangeRequest(input: {
@@ -237,7 +269,7 @@ export async function submitMemberChangeRequest(input: {
   currentSnapshotFallback?: MemberChangeFields & { memberNumber?: string };
   proposed: MemberChangeFields;
   reason: string;
-}): Promise<MemberChangeRequestRecord> {
+}): Promise<{ request: MemberChangeRequestRecord; autoApproved: boolean }> {
   const applicationId = String(input.applicationId || '').trim();
   if (!applicationId) {
     throw createServiceError('BAD_REQUEST', 'सदस्य ओळख (Application ID) आवश्यक आहे.');
@@ -418,6 +450,10 @@ export async function submitMemberChangeRequest(input: {
     );
   }
 
+  // First time change = auto-approved immediately; Second time or later = pending in Admin panel
+  const approvedCount = existingReqs.filter((r) => r.status === 'approved').length;
+  const isFirstTime = approvedCount === 0;
+
   const nowIso = new Date().toISOString();
   const record: MemberChangeRequestRecord = {
     id: `mcr-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
@@ -429,11 +465,11 @@ export async function submitMemberChangeRequest(input: {
     currentSnapshot,
     proposedChanges,
     reason,
-    status: 'pending',
-    reviewedBy: '',
+    status: isFirstTime ? 'approved' : 'pending',
+    reviewedBy: isFirstTime ? 'system_auto_first_time' : '',
     reviewNote: '',
     createdAt: nowIso,
-    reviewedAt: '',
+    reviewedAt: isFirstTime ? nowIso : '',
   };
 
   if (isMysqlActive()) {
@@ -444,7 +480,7 @@ export async function submitMemberChangeRequest(input: {
         \`id\`, \`application_id\`, \`member_number\`, \`applicant_name\`, \`applicant_phone\`,
         \`applicant_district\`, \`current_snapshot_json\`, \`proposed_changes_json\`, \`reason\`,
         \`status\`, \`reviewed_by\`, \`review_note\`, \`created_at\`, \`reviewed_at\`
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', ?, '')`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`,
       [
         record.id,
         record.applicationId,
@@ -455,14 +491,35 @@ export async function submitMemberChangeRequest(input: {
         JSON.stringify(record.currentSnapshot),
         JSON.stringify(record.proposedChanges),
         record.reason,
+        record.status,
+        record.reviewedBy,
         record.createdAt,
+        record.reviewedAt,
       ]
     );
+
+    if (isFirstTime) {
+      const appPatch: Record<string, any> = {};
+      if (proposedChanges.salutation !== undefined) {
+        appPatch.salutation = proposedChanges.salutation;
+        appPatch.gender = deriveGenderFromSalutation(proposedChanges.salutation);
+      }
+      if (proposedChanges.fullName !== undefined) appPatch.fullName = proposedChanges.fullName;
+      if (proposedChanges.phone !== undefined) appPatch.phone = proposedChanges.phone;
+      if (proposedChanges.email !== undefined) appPatch.email = proposedChanges.email;
+      if (proposedChanges.district !== undefined) appPatch.district = proposedChanges.district;
+      if (proposedChanges.taluka !== undefined) appPatch.taluka = proposedChanges.taluka;
+      if (proposedChanges.centerName !== undefined) appPatch.centerName = proposedChanges.centerName;
+      if (proposedChanges.address !== undefined) appPatch.address = proposedChanges.address;
+      if (proposedChanges.photo !== undefined) appPatch.photo = proposedChanges.photo;
+
+      await mysqlUpdateApplication(applicationId, appPatch);
+    }
   } else {
     memoryRequests.unshift(record);
   }
 
-  return record;
+  return { request: record, autoApproved: isFirstTime };
 }
 
 export async function listAllMemberChangeRequests(): Promise<{
