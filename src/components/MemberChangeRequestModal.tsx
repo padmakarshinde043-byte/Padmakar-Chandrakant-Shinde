@@ -17,20 +17,29 @@ import { DISTRICT_TALUKAS_MAP } from '../data/rkMaharashtraData';
 import { toEnglishDigits } from '../utils/formatters';
 import { normalizePhone10 } from '../utils/applicationCleanup';
 import { uploadCompressedPhotoToCloudinaryOrFallback } from '../utils/cloudinary';
+import type { MemberChangeEligibility } from '../utils/memberChangeRequestLogic';
 import { PassportPhotoCropperModal } from './PassportPhotoCropperModal';
 
 interface MemberChangeRequestModalProps {
   member: MembershipApplication;
+  eligibility: MemberChangeEligibility;
+  verifyToken?: string;
+  verifiedPhone: string;
+  verifiedEmail: string;
   onClose: () => void;
-  onSubmitted: () => void;
+  onMemberUpdated?: (updatedMember: MembershipApplication) => Promise<void> | void;
 }
 
 const SALUTATION_OPTIONS = ['श्री', 'सौ', 'श्रीमती', 'कु', 'डॉ', 'ॲड'];
 
 export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> = ({
   member,
+  eligibility,
+  verifyToken,
+  verifiedPhone,
+  verifiedEmail,
   onClose,
-  onSubmitted,
+  onMemberUpdated,
 }) => {
   const initialSalutation = (member.salutation || 'श्री').replace(/\.$/, '');
   const [salutation, setSalutation] = useState(
@@ -53,7 +62,10 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [doneResult, setDoneResult] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -73,15 +85,21 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
 
   const changedFieldLabels = useMemo(() => {
     const labels: string[] = [];
-    if (salutation.trim() !== (member.salutation || '').trim()) labels.push('अभिवादन');
+    if (salutation.trim() !== (member.salutation || '').trim().replace(/\.$/, '')) {
+      labels.push('अभिवादन');
+    }
     if (fullName.trim() !== (member.fullName || '').trim()) labels.push('पूर्ण नाव');
     if (normalizePhone10(phone) !== normalizePhone10(member.phone)) labels.push('मोबाईल क्र.');
-    if (email.trim().toLowerCase() !== (member.email || '').trim().toLowerCase()) labels.push('ई-मेल');
+    if (email.trim().toLowerCase() !== (member.email || '').trim().toLowerCase()) {
+      labels.push('ई-मेल');
+    }
     if (district.trim() !== (member.district || '').trim()) labels.push('जिल्हा');
     if (taluka.trim() !== (member.taluka || '').trim()) labels.push('तालुका');
     if (centerName.trim() !== (member.centerName || '').trim()) labels.push('केंद्राचे नाव');
     if (address.trim() !== (member.address || '').trim()) labels.push('पत्ता');
-    if (photo.trim() && photo.trim() !== (member.photo || '').trim()) labels.push('पासपोर्ट फोटो');
+    if (photo.trim() && photo.trim() !== (member.photo || '').trim()) {
+      labels.push('पासपोर्ट फोटो');
+    }
     return labels;
   }, [salutation, fullName, phone, email, district, taluka, centerName, address, photo, member]);
 
@@ -131,7 +149,7 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
     setPhotoNote('');
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -148,6 +166,12 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
       }
     }
 
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setErrorMsg('कृपया वैध ई-मेल आयडी प्रविष्ट करा.');
+      return;
+    }
+
     const cleanReason = reason.trim();
     if (cleanReason.length < 10) {
       setErrorMsg('कृपया माहिती बदलण्याचे स्पष्ट कारण (किमान १० अक्षरे) लिहा.');
@@ -161,7 +185,9 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           applicationId: member.id,
-          verifyPhone: member.phone,
+          verifyToken: verifyToken || undefined,
+          verifyPhone: verifiedPhone || member.phone,
+          verifyEmail: verifiedEmail || member.email,
           verifyMemberNumber: member.memberNumber,
           currentSnapshotFallback: {
             memberNumber: member.memberNumber,
@@ -192,14 +218,37 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(data?.message || 'विनंती पाठवताना अडचण आली. कृपया पुन्हा प्रयत्न करा.');
+        setErrorMsg(data?.message || 'अर्ज सबमिट करताना अडचण आली. कृपया पुन्हा प्रयत्न करा.');
         return;
       }
 
-      setSuccessMsg(
-        'आपली माहिती दुरुस्ती विनंती अ‍ॅडमिन मंजुरीसाठी यशस्वीरित्या पाठवली गेली आहे. अ‍ॅडमिनने मंजूर केल्यानंतर सुधारित माहिती सभासद यादी व डिजिटल आय-कार्डवर आपोआप दिसेल.'
-      );
-      onSubmitted();
+      if (data?.autoApproved) {
+        const mergedUpdated: MembershipApplication = {
+          ...member,
+          ...(data?.updatedMember || {}),
+          salutation: salutation.trim(),
+          fullName: fullName.trim(),
+          phone: toEnglishDigits(phone.trim()),
+          email: email.trim(),
+          district: district.trim(),
+          taluka: taluka.trim(),
+          centerName: centerName.trim(),
+          address: address.trim(),
+          photo: photo.trim(),
+        };
+        await onMemberUpdated?.(mergedUpdated);
+        setDoneResult({
+          title: 'माहिती यशस्वीरित्या अद्ययावत झाली आहे',
+          message:
+            'आपले बदल तात्काळ स्वीकारले गेले आहेत. सुधारित माहिती व फोटो सभासद यादी व डिजिटल आय-कार्डवर लगेच दिसेल.',
+        });
+      } else {
+        setDoneResult({
+          title: 'दुरुस्ती अर्ज पाठवला गेला आहे',
+          message:
+            'आपली माहिती दुरुस्ती विनंती मंजुरीसाठी पाठवली गेली आहे. मंजुरीनंतर सुधारित माहिती सर्वत्र अद्ययावत होईल.',
+        });
+      }
     } catch {
       setErrorMsg('सर्व्हरशी संपर्क होऊ शकला नाही. कृपया इंटरनेट तपासून पुन्हा प्रयत्न करा.');
     } finally {
@@ -211,18 +260,18 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="सदस्य फोटो व माहिती दुरुस्ती विनंती"
-      className="fixed inset-0 z-[100] bg-[#0b1e36]/60 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
+      aria-label="सदस्याची माहिती दुरुस्त करा"
+      className="fixed inset-0 z-[100] bg-[#0b1e36]/65 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
     >
       <div className="w-full max-w-2xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
         {/* Header */}
-        <div className="bg-[#0b1e36] text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#193568] border-b-2 border-amber-400 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h3 className="font-serifDevanagari text-base sm:text-lg font-extrabold leading-tight">
-              सदस्य फोटो व माहिती दुरुस्ती विनंती
+              सदस्याची माहिती दुरुस्त करा
             </h3>
-            <p className="text-xs text-slate-300 mt-0.5 tabular-nums">
-              सदस्य क्र.: {member.memberNumber || '—'} · फक्त आवश्यक असलेलेच बदल करा
+            <p className="text-xs text-slate-200 mt-0.5 tabular-nums">
+              सदस्य क्र.: {member.memberNumber || '—'} · {member.salutation || ''} {member.fullName || ''}
             </p>
           </div>
           <button
@@ -237,16 +286,16 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
 
         {/* Body */}
         <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
-          {successMsg ? (
+          {doneResult ? (
             <div className="py-6 px-3 text-center space-y-4">
-              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-6 h-6" />
+              <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-7 h-7" />
               </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h4 className="font-serifDevanagari font-extrabold text-lg text-[#0b1e36]">
-                  विनंती पाठवली गेली आहे
+              <div className="space-y-2 max-w-md mx-auto">
+                <h4 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-[#0b1e36]">
+                  {doneResult.title}
                 </h4>
-                <p className="text-sm text-slate-700 leading-relaxed">{successMsg}</p>
+                <p className="text-sm text-slate-700 leading-relaxed">{doneResult.message}</p>
               </div>
               <button
                 type="button"
@@ -257,14 +306,18 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600 leading-relaxed">
-                अ‍ॅडमिनने विनंती मंजूर केल्यानंतरच बदल लाईव्ह होतील. एकदा बदल मंजूर झाल्यानंतर पुढील{' '}
-                <strong className="text-slate-800">३० दिवस</strong> नवीन विनंती पाठवता येणार नाही.
-              </div>
+            <form onSubmit={handleEditSubmit} className="space-y-4">
+              {eligibility.lastRejectedNote && (
+                <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-2.5 text-xs text-rose-800">
+                  <strong>मागील शेरा:</strong> {eligibility.lastRejectedNote}
+                </div>
+              )}
 
               {errorMsg && (
-                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold flex items-start gap-2">
+                <div
+                  role="alert"
+                  className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-semibold flex items-start gap-2"
+                >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
@@ -286,12 +339,7 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
                 </div>
 
                 <div className="flex-1 space-y-2">
-                  <div>
-                    <div className="text-sm font-bold text-[#0b1e36]">पासपोर्ट फोटो बदलायचा असल्यास</div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      स्पष्ट चेहरा असलेला पासपोर्ट फोटो निवडा (क्रॉप करण्याची सुविधा आपोआप उघडेल).
-                    </p>
-                  </div>
+                  <div className="text-sm font-bold text-[#0b1e36]">पासपोर्ट फोटो</div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <input
@@ -453,7 +501,7 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
 
                 <div className="sm:col-span-12">
                   <label className="block text-xs font-bold text-[#0b1e36] mb-1">
-                    माहिती / फोटो बदलण्याचे कारण <span className="text-rose-600">*</span>
+                    दुरुस्तीचे कारण <span className="text-rose-600">*</span>
                   </label>
                   <textarea
                     rows={2}
@@ -461,26 +509,14 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
                     onChange={(e) => setReason(e.target.value)}
                     maxLength={500}
                     required
-                    placeholder="उदा. बदलीमुळे नवीन तालुका व केंद्र अद्ययावत करायचे आहे / पासपोर्ट फोटो अस्पष्ट आहे..."
+                    placeholder="उदा. बदलीमुळे नवीन तालुका व केंद्र अद्ययावत करायचे आहे / फोटो बदलायचा आहे..."
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#193568]/30 focus:border-[#193568]"
                   />
                   <div className="flex items-center justify-between text-[11px] text-slate-500 mt-1">
-                    <span>किमान १० अक्षरांचे स्पष्ट कारण अनिवार्य आहे.</span>
+                    <span>किमान १० अक्षरे आवश्यक</span>
                     <span className="tabular-nums">{reason.trim().length}/500</span>
                   </div>
                 </div>
-              </div>
-
-              {/* Summary of detected changes */}
-              <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                {changedFieldLabels.length > 0 ? (
-                  <span>
-                    <strong className="text-[#0b1e36]">बदललेले तपशील:</strong>{' '}
-                    {changedFieldLabels.join(' · ')}
-                  </span>
-                ) : (
-                  <span>अद्याप कोणत्याही माहितीमध्ये बदल केलेला नाही.</span>
-                )}
               </div>
 
               {/* Actions */}
@@ -499,7 +535,7 @@ export const MemberChangeRequestModal: React.FC<MemberChangeRequestModalProps> =
                   className="bg-[#193568] hover:bg-[#11254a] disabled:opacity-50 text-white text-sm font-bold px-5 py-2.5 rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Send className="w-4 h-4 text-amber-300" />
-                  <span>{isSubmitting ? 'विनंती पाठवत आहे...' : 'दुरुस्ती विनंती पाठवा'}</span>
+                  <span>{isSubmitting ? 'सबमिट होत आहे...' : 'दुरुस्ती सबमिट करा'}</span>
                 </button>
               </div>
             </form>

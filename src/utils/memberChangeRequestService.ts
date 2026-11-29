@@ -5,53 +5,81 @@ import { mysqlGetApplicationById, mysqlUpdateApplication } from '../db/mysqlRepo
 import { toEnglishDigits } from './formatters';
 import { normalizePhone10 } from './applicationCleanup';
 import { deriveGenderFromSalutation } from './memberGender';
+import {
+  AUTO_FIRST_TIME_REVIEWER,
+  computeEligibilityFromRecords,
+  matchMemberCredentials,
+  normalizeVerifyEmail,
+  normalizeVerifyPhone,
+  type MemberChangeEligibility,
+  type MemberChangeFields,
+  type MemberChangeRequestRecord,
+} from './memberChangeRequestLogic';
 
-export interface MemberChangeFields {
-  salutation?: string;
-  fullName?: string;
-  phone?: string;
-  email?: string;
-  district?: string;
-  taluka?: string;
-  centerName?: string;
-  address?: string;
-  photo?: string;
-}
+export type { MemberChangeEligibility, MemberChangeFields, MemberChangeRequestRecord };
 
-export interface MemberChangeRequestRecord {
-  id: string;
-  applicationId: string;
-  memberNumber: string;
-  applicantName: string;
-  applicantPhone: string;
-  applicantDistrict: string;
-  currentSnapshot: MemberChangeFields;
-  proposedChanges: MemberChangeFields;
-  reason: string;
-  status: 'pending' | 'approved' | 'rejected';
-  reviewedBy: string;
-  reviewNote: string;
-  createdAt: string;
-  reviewedAt: string;
-}
-
-export interface MemberChangeEligibility {
-  eligible: boolean;
-  hasPending: boolean;
-  pendingRequestId?: string;
-  pendingCreatedAt?: string;
-  cooldownDaysRemaining: number;
-  lastApprovedAt?: string;
-  lastRejectedAt?: string;
-  lastRejectedNote?: string;
-}
-
-const COOLDOWN_DAYS = 30;
-const COOLDOWN_MS = COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
 const MAX_PHOTO_DATA_URL_LENGTH = 550_000; // ~400KB image in base64
 const ALLOWED_SALUTATIONS = new Set(['श्री', 'श्री.', 'सौ', 'सौ.', 'श्रीमती', 'श्रीमती.', 'कु', 'कु.', 'डॉ', 'डॉ.', 'ॲड', 'ॲड.']);
+const VERIFY_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const EPHEMERAL_VERIFY_SECRET = crypto.randomBytes(32).toString('hex');
 
 const memoryRequests: MemberChangeRequestRecord[] = [];
+
+function getVerifyTokenSecret(): string {
+  return process.env.SESSION_SECRET || process.env.ADMIN_JWT_SECRET || EPHEMERAL_VERIFY_SECRET;
+}
+
+export function createMemberVerifyToken(payload: {
+  applicationId: string;
+  phone: string;
+  email: string;
+}): string {
+  const data = {
+    applicationId: String(payload.applicationId || '').trim(),
+    phone: normalizeVerifyPhone(payload.phone),
+    email: normalizeVerifyEmail(payload.email),
+    exp: Date.now() + VERIFY_TOKEN_TTL_MS,
+  };
+  const body = Buffer.from(JSON.stringify(data), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getVerifyTokenSecret())
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyMemberVerifyToken(
+  token: string,
+  expected: { applicationId: string; phone: string; email: string }
+): boolean {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return false;
+  const [body, sig] = parts;
+  if (!body || !sig) return false;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getVerifyTokenSecret())
+    .update(body)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed !== 'object') return false;
+    if (typeof parsed.exp !== 'number' || parsed.exp < Date.now()) return false;
+    return (
+      String(parsed.applicationId || '') === String(expected.applicationId || '').trim() &&
+      normalizeVerifyPhone(parsed.phone) === normalizeVerifyPhone(expected.phone) &&
+      normalizeVerifyEmail(parsed.email) === normalizeVerifyEmail(expected.email)
+    );
+  } catch {
+    return false;
+  }
+}
 
 function createServiceError(code: string, message: string): Error & { code: string } {
   const err = new Error(message) as Error & { code: string };
@@ -133,55 +161,6 @@ function splitFullNameParts(fullName: string): { firstName: string; middleName: 
   };
 }
 
-function computeEligibilityFromRecords(records: MemberChangeRequestRecord[]): MemberChangeEligibility {
-  const sorted = [...records].sort((a, b) =>
-    String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
-  );
-
-  const pending = sorted.find((r) => r.status === 'pending');
-  if (pending) {
-    return {
-      eligible: false,
-      hasPending: true,
-      pendingRequestId: pending.id,
-      pendingCreatedAt: pending.createdAt,
-      cooldownDaysRemaining: 0,
-    };
-  }
-
-  const latestApproved = sorted
-    .filter((r) => r.status === 'approved')
-    .sort((a, b) =>
-      String(b.reviewedAt || b.createdAt || '').localeCompare(String(a.reviewedAt || a.createdAt || ''))
-    )[0];
-
-  if (latestApproved) {
-    const refTime = new Date(latestApproved.reviewedAt || latestApproved.createdAt).getTime();
-    if (Number.isFinite(refTime)) {
-      const elapsed = Date.now() - refTime;
-      if (elapsed < COOLDOWN_MS) {
-        const remainingDays = Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000)));
-        return {
-          eligible: false,
-          hasPending: false,
-          cooldownDaysRemaining: remainingDays,
-          lastApprovedAt: latestApproved.reviewedAt || latestApproved.createdAt,
-        };
-      }
-    }
-  }
-
-  const latestRejected = sorted.find((r) => r.status === 'rejected');
-  return {
-    eligible: true,
-    hasPending: false,
-    cooldownDaysRemaining: 0,
-    lastApprovedAt: latestApproved?.reviewedAt || latestApproved?.createdAt,
-    lastRejectedAt: latestRejected?.reviewedAt || latestRejected?.createdAt,
-    lastRejectedNote: latestRejected?.reviewNote || '',
-  };
-}
-
 async function listRequestsForApplication(applicationId: string): Promise<MemberChangeRequestRecord[]> {
   const cleanId = String(applicationId || '').trim();
   if (!cleanId) return [];
@@ -232,6 +211,88 @@ export async function getMemberChangeEligibility(params: {
   return computeEligibilityFromRecords(existingReqs);
 }
 
+export async function verifyMemberByPhoneAndEmail(params: {
+  phone: string;
+  email: string;
+}): Promise<
+  | {
+      ok: true;
+      backend: 'mysql';
+      member: Record<string, any>;
+      eligibility: MemberChangeEligibility;
+      verifyToken: string;
+    }
+  | {
+      ok: false;
+      backend: 'mock';
+    }
+> {
+  const cleanPhone = normalizeVerifyPhone(params.phone);
+  const cleanEmail = normalizeVerifyEmail(params.email);
+
+  if (cleanPhone.length !== 10 || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+    throw createServiceError('INVALID_INPUT', 'कृपया वैध १० अंकी मोबाईल नंबर प्रविष्ट करा.');
+  }
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    throw createServiceError('INVALID_INPUT', 'कृपया वैध व अचूक ई-मेल आयडी प्रविष्ट करा.');
+  }
+
+  if (!isMysqlActive()) {
+    return { ok: false, backend: 'mock' };
+  }
+
+  await ensureMysqlSchema();
+  const pool = getMysqlPool();
+  const rawPhone = toEnglishDigits(String(params.phone || '').trim());
+
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT \`id\`, \`status\`, \`phone\`, \`email\`, \`member_number\`, \`salutation\`,
+            \`full_name\`, \`district\`, \`taluka\`, \`center_name\`, \`address\`, \`photo\`
+     FROM \`applications\`
+     WHERE \`status\` = 'approved'
+       AND (\`phone\` = ? OR \`phone\` = ? OR LOWER(TRIM(\`email\`)) = ?)
+     LIMIT 25`,
+    [cleanPhone, rawPhone || cleanPhone, cleanEmail]
+  );
+
+  const candidates = rows.map((r) => ({
+    id: String(r.id || ''),
+    status: String(r.status || ''),
+    phone: String(r.phone || ''),
+    email: String(r.email || ''),
+    memberNumber: String(r.member_number || ''),
+    salutation: String(r.salutation || ''),
+    fullName: String(r.full_name || ''),
+    district: String(r.district || ''),
+    taluka: String(r.taluka || ''),
+    centerName: String(r.center_name || ''),
+    address: String(r.address || ''),
+    photo: String(r.photo || ''),
+  }));
+
+  const match = matchMemberCredentials(candidates, cleanPhone, cleanEmail);
+  if (!match.ok) {
+    throw createServiceError(match.code, match.message);
+  }
+
+  const fullMember = (await mysqlGetApplicationById(match.member.id)) || match.member;
+  const existingReqs = await listRequestsForApplication(match.member.id);
+  const eligibility = computeEligibilityFromRecords(existingReqs);
+  const verifyToken = createMemberVerifyToken({
+    applicationId: match.member.id,
+    phone: fullMember.phone || cleanPhone,
+    email: fullMember.email || cleanEmail,
+  });
+
+  return {
+    ok: true,
+    backend: 'mysql',
+    member: fullMember,
+    eligibility,
+    verifyToken,
+  };
+}
+
 export async function verifyMemberCredentials(params: {
   applicationId: string;
   phone: string;
@@ -253,23 +314,32 @@ export async function verifyMemberCredentials(params: {
     const storedPhone10 = normalizePhone10(existing.phone);
     const storedEmail = String(existing.email || '').trim().toLowerCase();
 
-    if (storedPhone10 !== phone10 || storedEmail !== emailInput) {
-      throw createServiceError('CREDENTIAL_MISMATCH', 'मोबाईल नंबर जुळत नाही किंवा ईमेल आयडी जुळत नाही.');
+    if (storedPhone10 !== phone10) {
+      throw createServiceError('PHONE_MISMATCH', 'मोबाईल नंबर जुळत नाही.');
+    }
+    if (storedEmail !== emailInput) {
+      throw createServiceError('EMAIL_MISMATCH', 'ईमेल आयडी जुळत नाही.');
     }
     return { ok: true };
-  } else {
-    return { ok: true };
   }
+  return { ok: true };
 }
 
 export async function submitMemberChangeRequest(input: {
   applicationId: string;
+  verifyToken?: string;
   verifyPhone?: string;
+  verifyEmail?: string;
   verifyMemberNumber?: string;
   currentSnapshotFallback?: MemberChangeFields & { memberNumber?: string };
   proposed: MemberChangeFields;
   reason: string;
-}): Promise<{ request: MemberChangeRequestRecord; autoApproved: boolean }> {
+}): Promise<{
+  request: MemberChangeRequestRecord;
+  autoApproved: boolean;
+  updatedMember: Record<string, any> | null;
+  syncedOfficialsCount: number;
+}> {
   const applicationId = String(input.applicationId || '').trim();
   if (!applicationId) {
     throw createServiceError('BAD_REQUEST', 'सदस्य ओळख (Application ID) आवश्यक आहे.');
@@ -295,15 +365,29 @@ export async function submitMemberChangeRequest(input: {
       throw createServiceError('INVALID_STATUS', 'ही सुविधा फक्त मंजूर आजीवन सदस्यांसाठीच उपलब्ध आहे.');
     }
 
-    const providedPhone10 = normalizePhone10(input.verifyPhone);
-    const storedPhone10 = normalizePhone10(existing.phone);
-    const providedMem = toEnglishDigits(String(input.verifyMemberNumber || '').trim()).toUpperCase();
-    const storedMem = toEnglishDigits(String(existing.memberNumber || '').trim()).toUpperCase();
+    const providedPhone10 = normalizeVerifyPhone(input.verifyPhone);
+    const storedPhone10 = normalizeVerifyPhone(existing.phone);
+    const providedEmail = normalizeVerifyEmail(input.verifyEmail);
+    const storedEmail = normalizeVerifyEmail(existing.email);
+
+    const tokenValid = input.verifyToken
+      ? verifyMemberVerifyToken(input.verifyToken, {
+          applicationId,
+          phone: storedPhone10,
+          email: storedEmail,
+        })
+      : false;
 
     const matchesPhone = Boolean(providedPhone10 && storedPhone10 && providedPhone10 === storedPhone10);
-    const matchesMem = Boolean(providedMem && storedMem && providedMem === storedMem);
-    if (!matchesPhone && !matchesMem) {
-      throw createServiceError('FORBIDDEN', 'सदस्य पडताळणी अयशस्वी झाली. कृपया पुन्हा अर्जाची स्थिती तपासा.');
+    const matchesEmail = Boolean(providedEmail && storedEmail && providedEmail === storedEmail);
+    if (!tokenValid && (!matchesPhone || !matchesEmail)) {
+      if (!matchesPhone && matchesEmail) {
+        throw createServiceError('FORBIDDEN', 'मोबाईल नंबर जुळत नाही. कृपया पुन्हा पडताळणी करा.');
+      }
+      if (matchesPhone && !matchesEmail) {
+        throw createServiceError('FORBIDDEN', 'ईमेल आयडी जुळत नाही. कृपया पुन्हा पडताळणी करा.');
+      }
+      throw createServiceError('FORBIDDEN', 'मोबाईल नंबर किंवा ईमेल आयडी पडताळणी अयशस्वी झाली. कृपया पुन्हा पडताळणी करा.');
     }
 
     memberNumber = String(existing.memberNumber || '');
@@ -451,8 +535,7 @@ export async function submitMemberChangeRequest(input: {
   }
 
   // First time change = auto-approved immediately; Second time or later = pending in Admin panel
-  const approvedCount = existingReqs.filter((r) => r.status === 'approved').length;
-  const isFirstTime = approvedCount === 0;
+  const isFirstTime = eligibility.isFirstTime;
 
   const nowIso = new Date().toISOString();
   const record: MemberChangeRequestRecord = {
@@ -466,15 +549,127 @@ export async function submitMemberChangeRequest(input: {
     proposedChanges,
     reason,
     status: isFirstTime ? 'approved' : 'pending',
-    reviewedBy: isFirstTime ? 'system_auto_first_time' : '',
+    reviewedBy: isFirstTime ? AUTO_FIRST_TIME_REVIEWER : '',
     reviewNote: '',
     createdAt: nowIso,
     reviewedAt: isFirstTime ? nowIso : '',
   };
 
+  let updatedMember: Record<string, any> | null = null;
+  let syncedOfficialsCount = 0;
+
   if (isMysqlActive()) {
     await ensureMysqlSchema();
     const pool = getMysqlPool();
+
+    // Prevent accidental duplicate phone conflict before auto-applying 1st-time change
+    if (isFirstTime && proposedChanges.phone) {
+      const targetPhone10 = normalizePhone10(proposedChanges.phone);
+      const oldPhone10 = normalizePhone10(currentSnapshot.phone);
+      if (targetPhone10 && targetPhone10 !== oldPhone10) {
+        const [dupRows] = await pool.query<RowDataPacket[]>(
+          `SELECT \`id\`, \`full_name\` FROM \`applications\`
+           WHERE \`status\` = 'approved' AND \`id\` <> ? AND \`phone\` = ? LIMIT 1`,
+          [applicationId, targetPhone10]
+        );
+        if (dupRows.length > 0) {
+          throw createServiceError(
+            'PHONE_CONFLICT',
+            `मोबाईल क्रमांक ${targetPhone10} हा आधीच दुसऱ्या मंजूर सदस्याच्या (${String(dupRows[0].full_name || '')}) नावावर नोंदवलेला आहे.`
+          );
+        }
+      }
+    }
+
+    if (isFirstTime) {
+      const appPatch: Record<string, any> = {};
+      if (proposedChanges.salutation !== undefined) {
+        appPatch.salutation = proposedChanges.salutation;
+        appPatch.gender = deriveGenderFromSalutation(proposedChanges.salutation);
+      }
+      if (proposedChanges.fullName !== undefined) appPatch.fullName = proposedChanges.fullName;
+      if (proposedChanges.phone !== undefined) appPatch.phone = proposedChanges.phone;
+      if (proposedChanges.email !== undefined) appPatch.email = proposedChanges.email;
+      if (proposedChanges.district !== undefined) appPatch.district = proposedChanges.district;
+      if (proposedChanges.taluka !== undefined) appPatch.taluka = proposedChanges.taluka;
+      if (proposedChanges.centerName !== undefined) appPatch.centerName = proposedChanges.centerName;
+      if (proposedChanges.address !== undefined) appPatch.address = proposedChanges.address;
+      if (proposedChanges.photo !== undefined) appPatch.photo = proposedChanges.photo;
+
+      updatedMember = await mysqlUpdateApplication(applicationId, appPatch);
+
+      // Propagate 1st-time instant update to matching `officials` rows too
+      try {
+        const oldPhone10 = normalizePhone10(currentSnapshot.phone);
+        const oldFullNameNorm = String(currentSnapshot.fullName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        const oldDistrictNorm = String(currentSnapshot.district || '').trim().toLowerCase();
+
+        const [officialRows] = await pool.query<RowDataPacket[]>(
+          'SELECT * FROM `officials` WHERE `mobile` <> "" OR `district` = ?',
+          [currentSnapshot.district || '']
+        );
+
+        for (const off of officialRows) {
+          const offPhone10 = normalizePhone10(String(off.mobile || ''));
+          const offCombinedName = [off.first_name, off.middle_name, off.last_name]
+            .map((s) => String(s || '').trim())
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          const offDist = String(off.district || '').trim().toLowerCase();
+
+          const phoneMatch = Boolean(oldPhone10 && offPhone10 && oldPhone10 === offPhone10);
+          const nameDistMatch = Boolean(
+            oldFullNameNorm &&
+              offCombinedName &&
+              oldDistrictNorm &&
+              offDist === oldDistrictNorm &&
+              offCombinedName === oldFullNameNorm
+          );
+          if (!phoneMatch && !nameDistMatch) continue;
+
+          const nextSal = proposedChanges.salutation !== undefined ? proposedChanges.salutation : String(off.salutation || 'श्री.');
+          const nameParts =
+            proposedChanges.fullName !== undefined
+              ? splitFullNameParts(proposedChanges.fullName)
+              : {
+                  firstName: String(off.first_name || ''),
+                  middleName: String(off.middle_name || ''),
+                  lastName: String(off.last_name || ''),
+                };
+          const nextDist = proposedChanges.district !== undefined ? proposedChanges.district : String(off.district || '');
+          const nextTal = proposedChanges.taluka !== undefined ? proposedChanges.taluka : String(off.taluka || '');
+          const nextWork = proposedChanges.centerName !== undefined ? proposedChanges.centerName : String(off.working_place || '');
+          const nextMobile = proposedChanges.phone !== undefined ? proposedChanges.phone : String(off.mobile || '');
+          const nextPhoto = proposedChanges.photo !== undefined ? proposedChanges.photo : String(off.photo || '');
+
+          await pool.query(
+            `UPDATE \`officials\`
+             SET \`salutation\` = ?, \`first_name\` = ?, \`middle_name\` = ?, \`last_name\` = ?,
+                 \`district\` = ?, \`taluka\` = ?, \`working_place\` = ?, \`mobile\` = ?,
+                 \`photo\` = ?, \`updated_at\` = ?
+             WHERE \`id\` = ?`,
+            [
+              nextSal,
+              nameParts.firstName,
+              nameParts.middleName,
+              nameParts.lastName,
+              nextDist,
+              nextTal,
+              nextWork,
+              nextMobile,
+              nextPhoto,
+              nowIso,
+              String(off.id),
+            ]
+          );
+          syncedOfficialsCount++;
+        }
+      } catch (err) {
+        console.warn('[MemberChangeRequest] Auto-apply officials sync notice:', err);
+      }
+    }
+
     await pool.query(
       `INSERT INTO \`member_change_requests\` (
         \`id\`, \`application_id\`, \`member_number\`, \`applicant_name\`, \`applicant_phone\`,
@@ -497,29 +692,27 @@ export async function submitMemberChangeRequest(input: {
         record.reviewedAt,
       ]
     );
-
-    if (isFirstTime) {
-      const appPatch: Record<string, any> = {};
-      if (proposedChanges.salutation !== undefined) {
-        appPatch.salutation = proposedChanges.salutation;
-        appPatch.gender = deriveGenderFromSalutation(proposedChanges.salutation);
-      }
-      if (proposedChanges.fullName !== undefined) appPatch.fullName = proposedChanges.fullName;
-      if (proposedChanges.phone !== undefined) appPatch.phone = proposedChanges.phone;
-      if (proposedChanges.email !== undefined) appPatch.email = proposedChanges.email;
-      if (proposedChanges.district !== undefined) appPatch.district = proposedChanges.district;
-      if (proposedChanges.taluka !== undefined) appPatch.taluka = proposedChanges.taluka;
-      if (proposedChanges.centerName !== undefined) appPatch.centerName = proposedChanges.centerName;
-      if (proposedChanges.address !== undefined) appPatch.address = proposedChanges.address;
-      if (proposedChanges.photo !== undefined) appPatch.photo = proposedChanges.photo;
-
-      await mysqlUpdateApplication(applicationId, appPatch);
-    }
   } else {
     memoryRequests.unshift(record);
+    if (isFirstTime) {
+      updatedMember = {
+        id: applicationId,
+        memberNumber,
+        ...currentSnapshot,
+        ...proposedChanges,
+        ...(proposedChanges.salutation ? { gender: deriveGenderFromSalutation(proposedChanges.salutation) } : {}),
+        status: 'approved',
+        updatedAt: nowIso,
+      };
+    }
   }
 
-  return { request: record, autoApproved: isFirstTime };
+  return {
+    request: record,
+    autoApproved: isFirstTime,
+    updatedMember,
+    syncedOfficialsCount,
+  };
 }
 
 export async function listAllMemberChangeRequests(): Promise<{
@@ -528,17 +721,20 @@ export async function listAllMemberChangeRequests(): Promise<{
 }> {
   let requests: MemberChangeRequestRecord[];
 
+  // Strictly exclude 1st-time auto-approved self-corrections so only 2nd+ requests
+  // routed for Admin review appear in the Admin Panel.
   if (isMysqlActive()) {
     await ensureMysqlSchema();
     const pool = getMysqlPool();
     const [rows] = await pool.query<RowDataPacket[]>(
-      'SELECT * FROM `member_change_requests` ORDER BY `created_at` DESC LIMIT 500'
+      'SELECT * FROM `member_change_requests` WHERE COALESCE(`reviewed_by`, \'\') <> ? ORDER BY `created_at` DESC LIMIT 500',
+      [AUTO_FIRST_TIME_REVIEWER]
     );
     requests = rows.map(mapRequestRow);
   } else {
-    requests = [...memoryRequests].sort((a, b) =>
-      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
-    );
+    requests = memoryRequests
+      .filter((r) => r.reviewedBy !== AUTO_FIRST_TIME_REVIEWER)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   }
 
   let pending = 0;

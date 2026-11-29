@@ -145,6 +145,7 @@ import {
 } from './src/utils/webPushService';
 import {
   getMemberChangeEligibility,
+  verifyMemberByPhoneAndEmail,
   submitMemberChangeRequest,
   listAllMemberChangeRequests,
   approveMemberChangeRequest,
@@ -2242,6 +2243,39 @@ app.post('/api/push/send', requireSuperAdmin, async (req, res) => {
 // On-Demand Member Photo & Profile Change Requests (/api/member-change-requests/*)
 // =========================================================================
 
+app.post('/api/member-change-requests/verify', appSubmitLimiter, async (req, res) => {
+  try {
+    const result = await verifyMemberByPhoneAndEmail({
+      phone: String(req.body?.phone || ''),
+      email: String(req.body?.email || ''),
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    if (result.backend === 'mock') {
+      return res.json({ status: 'fallback_local', backend: 'mock' });
+    }
+    return res.json({
+      status: 'ok',
+      backend: 'mysql',
+      member: result.member,
+      eligibility: result.eligibility,
+      verifyToken: result.verifyToken,
+    });
+  } catch (err: any) {
+    const code = err?.code;
+    const statusCode =
+      code === 'INVALID_INPUT'
+        ? 400
+        : code === 'PHONE_MISMATCH' || code === 'EMAIL_MISMATCH' || code === 'CREDENTIAL_MISMATCH'
+          ? 401
+          : 500;
+    return res.status(statusCode).json({
+      status: 'error',
+      code: code || 'VERIFY_FAILED',
+      message: err?.message || 'मोबाईल नंबर किंवा ईमेल आयडी जुळत नाही.',
+    });
+  }
+});
+
 app.post('/api/member-change-requests/status', appSubmitLimiter, async (req, res) => {
   try {
     const eligibility = await getMemberChangeEligibility({
@@ -2265,9 +2299,11 @@ app.post('/api/member-change-requests/status', appSubmitLimiter, async (req, res
 app.post('/api/member-change-requests', appSubmitLimiter, async (req, res) => {
   try {
     const body = req.body || {};
-    const request = await submitMemberChangeRequest({
+    const result = await submitMemberChangeRequest({
       applicationId: String(body.applicationId || ''),
+      verifyToken: typeof body.verifyToken === 'string' ? body.verifyToken : undefined,
       verifyPhone: typeof body.verifyPhone === 'string' ? body.verifyPhone : undefined,
+      verifyEmail: typeof body.verifyEmail === 'string' ? body.verifyEmail : undefined,
       verifyMemberNumber: typeof body.verifyMemberNumber === 'string' ? body.verifyMemberNumber : undefined,
       currentSnapshotFallback:
         body.currentSnapshotFallback && typeof body.currentSnapshotFallback === 'object'
@@ -2276,12 +2312,24 @@ app.post('/api/member-change-requests', appSubmitLimiter, async (req, res) => {
       proposed: body.proposed && typeof body.proposed === 'object' ? body.proposed : {},
       reason: String(body.reason || ''),
     });
+
+    if (result.autoApproved) {
+      invalidateReadCache('apps:');
+      invalidateReadCache('officials:');
+    }
+
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(201).json({ status: 'success', request });
+    return res.status(201).json({
+      status: 'success',
+      request: result.request,
+      autoApproved: result.autoApproved,
+      updatedMember: result.updatedMember,
+      syncedOfficialsCount: result.syncedOfficialsCount,
+    });
   } catch (err: any) {
     const code = err?.code;
     const statusCode =
-      code === 'ALREADY_PENDING' || code === 'COOLDOWN_ACTIVE'
+      code === 'ALREADY_PENDING' || code === 'COOLDOWN_ACTIVE' || code === 'PHONE_CONFLICT'
         ? 409
         : code === 'FORBIDDEN'
           ? 403

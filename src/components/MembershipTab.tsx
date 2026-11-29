@@ -38,6 +38,12 @@ import {
 import { initiateRazorpayPayment } from '../utils/razorpay';
 import { uploadCompressedPhotoToCloudinaryOrFallback } from '../utils/cloudinary';
 import { deriveGenderFromSalutation } from '../utils/memberGender';
+import {
+  matchMemberCredentials,
+  normalizeVerifyEmail,
+  normalizeVerifyPhone,
+  type MemberChangeEligibility,
+} from '../utils/memberChangeRequestLogic';
 import { PassportPhotoCropperModal } from './PassportPhotoCropperModal';
 import { MemberChangeRequestModal } from './MemberChangeRequestModal';
 
@@ -46,6 +52,7 @@ interface MembershipTabProps {
     app: MembershipApplication,
     options?: { skipFirestore?: boolean }
   ) => Promise<void> | void;
+  onMemberUpdated?: (updatedMember: MembershipApplication) => Promise<void> | void;
   applications: MembershipApplication[];
   registeredMembersCount?: number | null;
   onTrackRemote?: (query: string) => Promise<MembershipApplication | null>;
@@ -55,6 +62,7 @@ interface MembershipTabProps {
 
 export const MembershipTab: React.FC<MembershipTabProps> = ({
   onAddApplication,
+  onMemberUpdated,
   applications,
   registeredMembersCount,
   onTrackRemote,
@@ -134,16 +142,167 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
   const [emailDeliveryAddress, setEmailDeliveryAddress] = useState<string>('');
   const directorySectionRef = useRef<HTMLDivElement | null>(null);
   const trackSectionRef = useRef<HTMLDivElement | null>(null);
+  const correctionSectionRef = useRef<HTMLDivElement | null>(null);
   const formSectionRef = useRef<HTMLDivElement | null>(null);
-  const [activeJumpTab, setActiveJumpTab] = useState<'directory' | 'track' | 'register'>('directory');
+  const [activeJumpTab, setActiveJumpTab] = useState<'directory' | 'track' | 'correction' | 'register'>('directory');
   const initialTrackRanRef = useRef<boolean>(false);
-  const [showChangeRequestModal, setShowChangeRequestModal] = useState<boolean>(false);
-  const [changeEligibility, setChangeEligibility] = useState<{
-    eligible: boolean;
-    hasPending: boolean;
-    cooldownDaysRemaining: number;
-    lastRejectedNote?: string;
+
+  // Inline member correction verification state (Mobile + Exact Email)
+  const [correctionPhone, setCorrectionPhone] = useState('');
+  const [correctionEmail, setCorrectionEmail] = useState('');
+  const [isVerifyingCorrection, setIsVerifyingCorrection] = useState(false);
+  const [correctionError, setCorrectionError] = useState('');
+  const [correctionNotice, setCorrectionNotice] = useState('');
+  const [verifiedCorrectionSession, setVerifiedCorrectionSession] = useState<{
+    member: MembershipApplication;
+    eligibility: MemberChangeEligibility;
+    verifyToken: string;
+    verifiedPhone: string;
+    verifiedEmail: string;
   } | null>(null);
+
+  const handleVerifyMemberForCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCorrectionError('');
+    setCorrectionNotice('');
+
+    const cleanPhone = normalizeVerifyPhone(correctionPhone);
+    const cleanEmail = normalizeVerifyEmail(correctionEmail);
+
+    if (cleanPhone.length !== 10 || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setCorrectionError('मोबाईल नंबर जुळत नाही किंवा चुकीचा आहे. कृपया वैध १० अंकी मोबाईल नंबर प्रविष्ट करा.');
+      return;
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setCorrectionError('ईमेल आयडी जुळत नाही किंवा चुकीचा आहे. कृपया अचूक ईमेल आयडी प्रविष्ट करा.');
+      return;
+    }
+
+    setIsVerifyingCorrection(true);
+    try {
+      const res = await fetch('/api/member-change-requests/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone, email: cleanEmail }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      // Production MySQL path
+      if (res.ok && data?.status === 'ok' && data?.member) {
+        const matchedMember = data.member as MembershipApplication;
+        const nextEligibility: MemberChangeEligibility = data.eligibility || {
+          eligible: true,
+          isFirstTime: true,
+          approvedCount: 0,
+          hasPending: false,
+          cooldownDaysRemaining: 0,
+        };
+        if (!nextEligibility.eligible) {
+          setCorrectionNotice(
+            nextEligibility.hasPending
+              ? 'आपली दुरुस्ती विनंती आधीच मंजुरीसाठी प्रलंबित आहे.'
+              : `आपली मागील दुरुस्ती नुकतीच मंजूर झाली आहे. पुढील विनंती ${toEnglishDigits(
+                  nextEligibility.cooldownDaysRemaining
+                )} दिवसांनंतर करता येईल.`
+          );
+          return;
+        }
+        setVerifiedCorrectionSession({
+          member: matchedMember,
+          eligibility: nextEligibility,
+          verifyToken: String(data.verifyToken || ''),
+          verifiedPhone: cleanPhone,
+          verifiedEmail: cleanEmail,
+        });
+        return;
+      }
+
+      // Preview / Non-MySQL fallback path
+      if (res.ok && data?.status === 'fallback_local') {
+        const candidateMap = new Map<string, MembershipApplication>();
+        for (const app of applications) {
+          if (app && app.id) candidateMap.set(app.id, app);
+        }
+        if (onTrackRemote) {
+          try {
+            const remoteMatch = await onTrackRemote(cleanPhone);
+            if (remoteMatch && remoteMatch.id) {
+              candidateMap.set(remoteMatch.id, remoteMatch);
+            }
+          } catch {
+            // Continue with already-loaded candidates
+          }
+        }
+
+        const localMatch = matchMemberCredentials(
+          Array.from(candidateMap.values()),
+          cleanPhone,
+          cleanEmail
+        );
+        if (!localMatch.ok) {
+          setCorrectionError(localMatch.message);
+          return;
+        }
+
+        const matchedMember = localMatch.member;
+        let nextEligibility: MemberChangeEligibility = {
+          eligible: true,
+          isFirstTime: true,
+          approvedCount: 0,
+          hasPending: false,
+          cooldownDaysRemaining: 0,
+        };
+
+        try {
+          const statusRes = await fetch('/api/member-change-requests/status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              applicationId: matchedMember.id,
+              memberNumber: matchedMember.memberNumber,
+              phone: matchedMember.phone,
+            }),
+          });
+          if (statusRes.ok) {
+            const statusData = await statusRes.json().catch(() => ({}));
+            if (statusData?.eligibility) {
+              nextEligibility = statusData.eligibility;
+            }
+          }
+        } catch {
+          // Proceed with default eligibility on transient status failure
+        }
+
+        if (!nextEligibility.eligible) {
+          setCorrectionNotice(
+            nextEligibility.hasPending
+              ? 'आपली दुरुस्ती विनंती आधीच मंजुरीसाठी प्रलंबित आहे.'
+              : `आपली मागील दुरुस्ती नुकतीच मंजूर झाली आहे. पुढील विनंती ${toEnglishDigits(
+                  nextEligibility.cooldownDaysRemaining
+                )} दिवसांनंतर करता येईल.`
+          );
+          return;
+        }
+
+        setVerifiedCorrectionSession({
+          member: matchedMember,
+          eligibility: nextEligibility,
+          verifyToken: '',
+          verifiedPhone: cleanPhone,
+          verifiedEmail: cleanEmail,
+        });
+        return;
+      }
+
+      setCorrectionError(
+        data?.message || 'मोबाईल नंबर किंवा ईमेल आयडी जुळत नाही. कृपया अचूक माहिती प्रविष्ट करा.'
+      );
+    } catch {
+      setCorrectionError('सर्व्हरशी संपर्क होऊ शकला नाही. कृपया इंटरनेट तपासून पुन्हा प्रयत्न करा.');
+    } finally {
+      setIsVerifyingCorrection(false);
+    }
+  };
 
   const handleStartRazorpayCheckout = (app: MembershipApplication) => {
     setIsRazorpayLoading(true);
@@ -243,41 +402,6 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
       setSearchResult(null);
     }
   }, [allOfficials, allLeaders, lastTrackedQuery, searchResult]);
-
-  // Quietly check on-demand profile/photo change request eligibility when an approved member views Track Status
-  useEffect(() => {
-    if (!searchResult || searchResult === 'not_found' || searchResult.status !== 'approved') {
-      setChangeEligibility(null);
-      return;
-    }
-    let cancelled = false;
-    fetch('/api/member-change-requests/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        applicationId: searchResult.id,
-        memberNumber: searchResult.memberNumber,
-        phone: searchResult.phone,
-      }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.eligibility) {
-          setChangeEligibility({
-            eligible: Boolean(data.eligibility.eligible),
-            hasPending: Boolean(data.eligibility.hasPending),
-            cooldownDaysRemaining: Number(data.eligibility.cooldownDaysRemaining || 0),
-            lastRejectedNote: String(data.eligibility.lastRejectedNote || ''),
-          });
-        }
-      })
-      .catch(() => {
-        // Leave subtle default link available if status probe fails transiently
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [searchResult]);
 
   // Auto-run lookup if landed via ?track=... link (e.g. from approval email)
   useEffect(() => {
@@ -850,6 +974,21 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
             <button
               type="button"
               onClick={() => {
+                setActiveJumpTab('correction');
+                correctionSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className={`my-1.5 px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-bold rounded-md border whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
+                activeJumpTab === 'correction'
+                  ? 'bg-[#c2410c] text-white border-[#c2410c] ring-2 ring-amber-400/70'
+                  : 'bg-orange-50 text-[#9a3412] border-orange-300 hover:bg-[#c2410c] hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>३. सदस्याची माहिती दुरुस्त करा</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setActiveJumpTab('register');
                 formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
@@ -859,7 +998,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                   : 'border-transparent text-slate-600 hover:text-[#193568]'
               }`}
             >
-              ३. नवीन सदस्यत्व अर्ज
+              ४. नवीन सदस्यत्व अर्ज
             </button>
           </div>
         </div>
@@ -1177,58 +1316,105 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           </div>
         </div>
 
-        {/* Standalone Member Info & Photo Correction Section */}
-        <div className="bg-white rounded-lg border-2 border-[#193568]/40 shadow-md mb-8 overflow-hidden">
-          <div className="bg-gradient-to-r from-[#193568] to-[#11254a] border-b-2 border-amber-400 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5 text-amber-300" />
-              </div>
-              <div>
-                <h3 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-white leading-tight tracking-tight">
-                  सदस्यत्व माहिती व फोटो दुरुस्ती विनंती
-                </h3>
-                <p className="text-xs text-amber-200/90 mt-0.5">
-                  मंजूर आजीवन सदस्यांसाठी नाव, मोबाईल, ई-मेल, पत्ता व फोटो बदलाचा स्वतंत्र पर्याय
-                </p>
-              </div>
+        {/* 3. सदस्याची माहिती दुरुस्त करा (अर्जाची स्थिती तपासा प्रमाणेच थेट व सुटसुटीत विभाग) */}
+        <section
+          ref={correctionSectionRef}
+          aria-labelledby="member-correction-heading"
+          className="scroll-mt-24 bg-white rounded-lg border-2 border-[#c2410c] shadow-md mb-8 overflow-hidden"
+        >
+          <div className="bg-gradient-to-r from-[#9a3412] via-[#c2410c] to-[#193568] border-b-2 border-amber-300 px-5 py-4 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-white/15 border border-amber-300/60 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5 text-amber-200" />
             </div>
-            <span className="text-xs font-semibold text-emerald-200 bg-emerald-950/60 border border-emerald-400/40 px-3 py-1 rounded-md self-start sm:self-auto">
-              प्रथम बदल तात्काळ मंजूर
-            </span>
+            <h3
+              id="member-correction-heading"
+              className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-white leading-tight tracking-tight"
+            >
+              सदस्याची माहिती दुरुस्त करा
+            </h3>
           </div>
 
-          <div className="p-5 sm:p-6 bg-slate-50/70 space-y-4">
-            <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-              आपले आजीवन सदस्यत्व मंजूर झाल्यानंतर जर नाव, मोबाईल नंबर, ई-मेल, जिल्हा, तालुका, केंद्र, पत्ता किंवा फोटोमध्ये काही दुरुस्ती करायची असेल, तर आपण खालील बटणावर क्लिक करून विनंती पाठवू शकता.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm text-slate-600">
-              <div className="bg-white p-3 rounded-md border border-slate-200 flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>पहिला बदल:</strong> प्रणालीद्वारे त्वरित व तात्काळ स्वीकारला जातो.</span>
-              </div>
-              <div className="bg-white p-3 rounded-md border border-slate-200 flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>दुसरा बदल पुढे:</strong> ३० दिवसांच्या कालावधीनंतर व अ‍ॅडमिन मंजुरीने शक्य.</span>
-              </div>
-              <div className="bg-white p-3 rounded-md border border-slate-200 flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>पडताळणी:</strong> मोबाईल नंबर व अचूक ई-मेल आयडी जुळणे अनिवार्य आहे.</span>
-              </div>
-            </div>
+          <div className="p-5 sm:p-6 bg-orange-50/35">
+            <div className="flex flex-col gap-3">
+              <p className="text-sm sm:text-base text-[#193568] font-bold leading-relaxed">
+                आपला नोंदणीकृत १० अंकी मोबाईल नंबर आणि अचूक ई-मेल आयडी खालील रकान्यात प्रविष्ट करा:
+              </p>
 
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setShowChangeRequestModal(true)}
-                className="bg-[#193568] hover:bg-[#11254a] text-white text-sm sm:text-base font-bold px-6 py-3 rounded-md flex items-center gap-2 transition-colors cursor-pointer shadow-sm border border-amber-400/50"
+              <form
+                onSubmit={handleVerifyMemberForCorrection}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 w-full"
               >
-                <ShieldCheck className="w-5 h-5 text-amber-300" />
-                <span>सदस्यत्व माहिती व फोटो दुरुस्ती अर्ज दाखल करा</span>
-              </button>
+                <div className="relative sm:col-span-4">
+                  <Phone className="w-4 h-4 text-[#193568]/60 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="correction-verify-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    aria-label="नोंदणीकृत १० अंकी मोबाईल नंबर"
+                    placeholder="१० अंकी मोबाईल नंबर"
+                    value={correctionPhone}
+                    onChange={(e) => {
+                      setCorrectionPhone(
+                        toEnglishDigits(e.target.value).replace(/[^\d]/g, '').slice(0, 10)
+                      );
+                      if (correctionError) setCorrectionError('');
+                      if (correctionNotice) setCorrectionNotice('');
+                    }}
+                    className="w-full text-sm sm:text-base font-mono tabular-nums text-slate-900 bg-white border-2 border-[#c2410c]/35 focus:border-[#c2410c] rounded-md pl-10 pr-3.5 py-2.5 focus:outline-none shadow-2xs"
+                  />
+                </div>
+
+                <div className="relative sm:col-span-5">
+                  <Mail className="w-4 h-4 text-[#193568]/60 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="correction-verify-email"
+                    type="email"
+                    maxLength={180}
+                    aria-label="नोंदणीकृत अचूक ई-मेल आयडी"
+                    placeholder="अचूक ई-मेल आयडी (उदा. name@gmail.com)"
+                    value={correctionEmail}
+                    onChange={(e) => {
+                      setCorrectionEmail(e.target.value);
+                      if (correctionError) setCorrectionError('');
+                      if (correctionNotice) setCorrectionNotice('');
+                    }}
+                    className="w-full text-sm sm:text-base text-slate-900 bg-white border-2 border-[#c2410c]/35 focus:border-[#c2410c] rounded-md pl-10 pr-3.5 py-2.5 focus:outline-none shadow-2xs"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isVerifyingCorrection}
+                  className="sm:col-span-3 bg-[#c2410c] hover:bg-[#9a3412] disabled:opacity-70 text-white text-sm sm:text-base font-bold px-5 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm border border-amber-300/60"
+                >
+                  <ShieldCheck className="w-4 h-4 text-amber-200 shrink-0" />
+                  <span>{isVerifyingCorrection ? 'तपासत आहे...' : 'माहिती दुरुस्त करा'}</span>
+                </button>
+              </form>
             </div>
+
+            {correctionError && (
+              <div
+                role="alert"
+                className="mt-3.5 p-3.5 bg-rose-50 border border-rose-300 text-rose-800 text-sm font-semibold rounded-md flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{correctionError}</span>
+              </div>
+            )}
+
+            {correctionNotice && (
+              <div
+                role="status"
+                className="mt-3.5 p-3.5 bg-amber-50 border border-amber-300 text-amber-950 text-sm font-semibold rounded-md flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                <span>{correctionNotice}</span>
+              </div>
+            )}
           </div>
-        </div>
+        </section>
 
         {/* 3. नवीन सदस्यत्व नोंदणी अर्ज Header */}
         <div ref={formSectionRef} className="bg-white border border-slate-300 border-t-4 border-t-[#df6b16] rounded-md p-4 sm:p-5 mb-5">
@@ -2128,22 +2314,23 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           </div>
         )}
 
-        {showChangeRequestModal &&
-          searchResult &&
-          searchResult !== 'not_found' &&
-          searchResult.status === 'approved' && (
-            <MemberChangeRequestModal
-              member={searchResult}
-              onClose={() => setShowChangeRequestModal(false)}
-              onSubmitted={() => {
-                setChangeEligibility({
-                  eligible: false,
-                  hasPending: true,
-                  cooldownDaysRemaining: 0,
-                });
-              }}
-            />
-          )}
+        {verifiedCorrectionSession && (
+          <MemberChangeRequestModal
+            member={verifiedCorrectionSession.member}
+            eligibility={verifiedCorrectionSession.eligibility}
+            verifyToken={verifiedCorrectionSession.verifyToken}
+            verifiedPhone={verifiedCorrectionSession.verifiedPhone}
+            verifiedEmail={verifiedCorrectionSession.verifiedEmail}
+            onClose={() => setVerifiedCorrectionSession(null)}
+            onMemberUpdated={async (updatedMember) => {
+              addApprovedMemberToCache(updatedMember);
+              if (searchResult && searchResult !== 'not_found' && searchResult.id === updatedMember.id) {
+                setSearchResult(updatedMember);
+              }
+              await onMemberUpdated?.(updatedMember);
+            }}
+          />
+        )}
       </div>
     </div>
   );

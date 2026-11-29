@@ -853,6 +853,16 @@ export function App() {
                 applications={applications}
                 registeredMembersCount={registeredMembersCount}
                 onAddApplication={handleAddApplication}
+                onMemberUpdated={(updatedMember) => {
+                  setApplications((prev) => {
+                    const exists = prev.some((a) => a.id === updatedMember.id);
+                    const next = exists
+                      ? prev.map((a) => (a.id === updatedMember.id ? { ...a, ...updatedMember } : a))
+                      : [updatedMember, ...prev];
+                    safeCacheApplications(next);
+                    return next;
+                  });
+                }}
                 onTrackRemote={handleTrackRemote}
                 onPurgeLocalContact={handlePurgeLocalContact}
               />
