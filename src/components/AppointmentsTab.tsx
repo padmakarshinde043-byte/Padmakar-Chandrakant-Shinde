@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { MahasanghContactSystem } from './MahasanghContactSystem';
 import { PresidentQuickPinPad, PresidentQuickPinManageModal } from './PresidentQuickPinModals';
+import { LetterpadManagementTab } from './LetterpadManagementTab';
 import {
   checkPresidentQuickPinStatus,
   getLocalPresidentDeviceBinding,
@@ -208,6 +209,8 @@ export const AppointmentsTab: React.FC = () => {
 
   // Active sub-tab matching greetings.mahasangh.in
   const [activeSubTab, setActiveSubTab] = useState<'directory' | 'manage' | 'letters'>('directory');
+  const [manageSubView, setManageSubView] = useState<'officials' | 'letterpad'>('officials');
+  const [lettersSubView, setLettersSubView] = useState<'contact_letters' | 'letterpad_central'>('contact_letters');
 
   // Filters & Search
   const [currentDistrict, setCurrentDistrict] = useState<string>('बीड');
@@ -606,6 +609,7 @@ export const AppointmentsTab: React.FC = () => {
 
   // Handle Tab Click 2: District Management (Prompts in-page modal if locked)
   const handleTabClickManage = () => {
+    setManageSubView('officials');
     if (isSuperAdmin) {
       setActiveSubTab('manage');
       return;
@@ -626,6 +630,7 @@ export const AppointmentsTab: React.FC = () => {
 
   // Handle Tab Click 3: State President Letters (Prompts in-page modal if locked)
   const handleTabClickLetters = () => {
+    setLettersSubView('contact_letters');
     if (isLettersUnlocked || isSuperAdmin) {
       setActiveSubTab('letters');
       return;
@@ -2076,6 +2081,16 @@ export const AppointmentsTab: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setManageSubView(manageSubView === 'letterpad' ? 'officials' : 'letterpad')}
+                  className="bg-[#efb24b] hover:bg-[#d89b37] text-[#0b1e36] text-xs sm:text-sm font-bold px-3.5 py-2 rounded-md flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="लेटर पॅड जावक नोंदवही"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>{manageSubView === 'letterpad' ? 'पदाधिकारी यादी' : 'लेटर पॅड मॅनेजमेंट'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleOpenAddModal}
                   className="bg-[#df6b16] hover:bg-[#c2590d] text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-md flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
@@ -2102,137 +2117,148 @@ export const AppointmentsTab: React.FC = () => {
               </div>
             </div>
 
-            {/* Management Rows (Mobile) / Table (Desktop) */}
-            <div>
-              {/* Mobile Rows */}
-              <div className="divide-y divide-slate-200 sm:hidden bg-white">
-                {districtOfficials.length === 0 ? (
-                  <div className="p-8 text-center text-slate-500 text-sm">
-                    या जिल्ह्यात एकही पदाधिकारी नाही. 'नवीन पदाधिकारी जोडा' बटनावर क्लिक करा.
-                  </div>
-                ) : (
-                  districtOfficials.map((m, idx) => {
-                    const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
-                    const cadre = normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख');
-                    const details = m.workingPlace || '';
-
-                    return (
-                      <div key={m.id} className="p-3.5 flex flex-col gap-2">
-                        <div className="flex items-start gap-2.5">
-                          <span className="text-sm font-mono font-bold text-slate-500 w-6 shrink-0 pt-0.5 tabular-nums">
-                            {idx + 1}.
-                          </span>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-base font-bold text-[#193568] leading-snug">
-                              {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
-                            </div>
-                            <div className="mt-1">
-                              <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
-                                {displayPost}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="text-sm text-slate-600 leading-relaxed pl-8 space-y-0.5">
-                          <div><strong className="text-slate-800">सध्याचे पद:</strong> {cadre}{details ? ` (${details})` : ''}</div>
-                          <div><strong className="text-slate-800">मोबाईल:</strong> <span className="font-mono tabular-nums">{m.mobile}</span></div>
-                        </div>
-
-                        <div className="pl-8 pt-1.5 flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(m)}
-                            className="flex-1 bg-white hover:bg-slate-50 text-[#193568] border border-slate-300 text-xs sm:text-sm font-semibold py-1.5 px-2.5 rounded-md flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" /> दुरुस्त करा
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMember(m)}
-                            className="flex-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs sm:text-sm font-semibold py-1.5 px-2.5 rounded-md flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> वगळा
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+            {/* Management Rows (Mobile) / Table (Desktop) or Letterpad Management */}
+            {manageSubView === 'letterpad' ? (
+              <div className="p-4 sm:p-6 bg-slate-50">
+                <LetterpadManagementTab
+                  district={currentDistrict}
+                  isSuperOrStatePresident={false}
+                  onBackToDirectory={() => setManageSubView('officials')}
+                  onToast={(msg, type) => showToast(msg, type)}
+                />
               </div>
+            ) : (
+              <div>
+                {/* Mobile Rows */}
+                <div className="divide-y divide-slate-200 sm:hidden bg-white">
+                  {districtOfficials.length === 0 ? (
+                    <div className="p-8 text-center text-slate-500 text-sm">
+                      या जिल्ह्यात एकही पदाधिकारी नाही. 'नवीन पदाधिकारी जोडा' बटनावर क्लिक करा.
+                    </div>
+                  ) : (
+                    districtOfficials.map((m, idx) => {
+                      const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                      const cadre = normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख');
+                      const details = m.workingPlace || '';
 
-              {/* Desktop Table */}
-              <div className="hidden sm:block overflow-x-auto bg-white">
-                <table className="w-full text-left text-sm border-collapse">
-                  <thead className="bg-slate-100 text-[#193568] font-bold border-b border-slate-300">
-                    <tr>
-                      <th className="py-2.5 px-4 w-20 text-center border-r border-slate-200">अनु. क्र.</th>
-                      <th className="py-2.5 px-4 text-sm border-r border-slate-200">पदाधिकाऱ्याचे नाव व बहाल केलेले पद</th>
-                      <th className="py-2.5 px-4 border-r border-slate-200">सध्याचे पद व कार्यक्षेत्र</th>
-                      <th className="py-2.5 px-4 border-r border-slate-200">व्हॉट्सअ‍ॅप नंबर</th>
-                      <th className="py-2.5 px-4 text-center w-36">कृती</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {districtOfficials.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="py-8 text-center text-slate-500">
-                          या जिल्ह्यात कोणतेही पदाधिकारी नोंदवलेले नाहीत. कृपया 'नवीन पदाधिकारी जोडा' वर क्लिक करा.
-                        </td>
-                      </tr>
-                    ) : (
-                      districtOfficials.map((m, idx) => {
-                        const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
-                        return (
-                          <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                            <td className="py-3 px-4 text-center font-semibold text-slate-600 font-mono tabular-nums border-r border-slate-200">
-                              {idx + 1}
-                            </td>
-                            <td className="py-3 px-4 border-r border-slate-200">
-                              <div className="flex flex-col items-start gap-1">
-                                <span className="font-bold text-[#193568] text-sm sm:text-base leading-snug">
-                                  {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
-                                </span>
+                      return (
+                        <div key={m.id} className="p-3.5 flex flex-col gap-2">
+                          <div className="flex items-start gap-2.5">
+                            <span className="text-sm font-mono font-bold text-slate-500 w-6 shrink-0 pt-0.5 tabular-nums">
+                              {idx + 1}.
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-base font-bold text-[#193568] leading-snug">
+                                {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
+                              </div>
+                              <div className="mt-1">
                                 <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
                                   {displayPost}
                                 </span>
                               </div>
-                            </td>
-                            <td className="py-3 px-4 text-slate-600 border-r border-slate-200">
-                              <strong className="text-slate-800 block text-sm font-semibold">{normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख')}</strong>
-                              <span className="text-xs sm:text-sm text-slate-500">{m.workingPlace}</span>
-                            </td>
-                            <td className="py-3 px-4 font-semibold text-slate-700 font-mono tabular-nums border-r border-slate-200">
-                              {m.mobile}
-                            </td>
-                            <td className="py-3 px-4 text-center space-x-1.5 whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(m)}
-                                className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 font-semibold px-2.5 py-1.5 rounded text-xs sm:text-sm inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                title="दुरुस्त करा"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                <span>दुरुस्त</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteMember(m)}
-                                className="bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-semibold px-2.5 py-1.5 rounded text-xs sm:text-sm inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                title="वगळा"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>वगळा</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                            </div>
+                          </div>
+
+                          <div className="text-sm text-slate-600 leading-relaxed pl-8 space-y-0.5">
+                            <div><strong className="text-slate-800">सध्याचे पद:</strong> {cadre}{details ? ` (${details})` : ''}</div>
+                            <div><strong className="text-slate-800">मोबाईल:</strong> <span className="font-mono tabular-nums">{m.mobile}</span></div>
+                          </div>
+
+                          <div className="pl-8 pt-1.5 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(m)}
+                              className="flex-1 bg-white hover:bg-slate-50 text-[#193568] border border-slate-300 text-xs sm:text-sm font-semibold py-1.5 px-2.5 rounded-md flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> दुरुस्त करा
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMember(m)}
+                              className="flex-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs sm:text-sm font-semibold py-1.5 px-2.5 rounded-md flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> वगळा
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Desktop Table */}
+                <div className="hidden sm:block overflow-x-auto bg-white">
+                  <table className="w-full text-left text-sm border-collapse">
+                    <thead className="bg-slate-100 text-[#193568] font-bold border-b border-slate-300">
+                      <tr>
+                        <th className="py-2.5 px-4 w-20 text-center border-r border-slate-200">अनु. क्र.</th>
+                        <th className="py-2.5 px-4 text-sm border-r border-slate-200">पदाधिकाऱ्याचे नाव व बहाल केलेले पद</th>
+                        <th className="py-2.5 px-4 border-r border-slate-200">सध्याचे पद व कार्यक्षेत्र</th>
+                        <th className="py-2.5 px-4 border-r border-slate-200">व्हॉट्सअ‍ॅप नंबर</th>
+                        <th className="py-2.5 px-4 text-center w-36">कृती</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {districtOfficials.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-slate-500">
+                            या जिल्ह्यात कोणतेही पदाधिकारी नोंदवलेले नाहीत. कृपया 'नवीन पदाधिकारी जोडा' वर क्लिक करा.
+                          </td>
+                        </tr>
+                      ) : (
+                        districtOfficials.map((m, idx) => {
+                          const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                          return (
+                            <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="py-3 px-4 text-center font-semibold text-slate-600 font-mono tabular-nums border-r border-slate-200">
+                                {idx + 1}
+                              </td>
+                              <td className="py-3 px-4 border-r border-slate-200">
+                                <div className="flex flex-col items-start gap-1">
+                                  <span className="font-bold text-[#193568] text-sm sm:text-base leading-snug">
+                                    {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
+                                  </span>
+                                  <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
+                                    {displayPost}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-slate-600 border-r border-slate-200">
+                                <strong className="text-slate-800 block text-sm font-semibold">{normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख')}</strong>
+                                <span className="text-xs sm:text-sm text-slate-500">{m.workingPlace}</span>
+                              </td>
+                              <td className="py-3 px-4 font-semibold text-slate-700 font-mono tabular-nums border-r border-slate-200">
+                                {m.mobile}
+                              </td>
+                              <td className="py-3 px-4 text-center space-x-1.5 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(m)}
+                                  className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 font-semibold px-2.5 py-1.5 rounded text-xs sm:text-sm inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                  title="दुरुस्त करा"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>दुरुस्त</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMember(m)}
+                                  className="bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-semibold px-2.5 py-1.5 rounded text-xs sm:text-sm inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                  title="वगळा"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>वगळा</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -2272,6 +2298,20 @@ export const AppointmentsTab: React.FC = () => {
 
                 <button
                   type="button"
+                  onClick={() => setLettersSubView(lettersSubView === 'letterpad_central' ? 'contact_letters' : 'letterpad_central')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors border ${
+                    lettersSubView === 'letterpad_central'
+                      ? 'bg-amber-400 text-slate-900 border-amber-500 font-bold'
+                      : 'bg-white/10 hover:bg-white/20 text-white border-white/25'
+                  }`}
+                  title="सर्व जिल्ह्यांची केंद्रीय लेटर पॅड जावक नोंदवही"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#efb24b]" />
+                  <span>{lettersSubView === 'letterpad_central' ? 'संपर्क प्रणाली व पत्रे' : 'सेंट्रलाईज्ड लेटर पॅड मॅनेजमेंट'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setChangePassError('');
                     setChangeOldPass('');
@@ -2288,333 +2328,349 @@ export const AppointmentsTab: React.FC = () => {
               </div>
             </div>
 
-            {/* TOPMOST PRIMARY FEATURE: महासंघ संपर्क प्रणाली (Immediately visible upon State President login) */}
-            <MahasanghContactSystem
-              selectedDistrict={currentDistrict}
-              onDistrictChange={(nextDistrict) => setCurrentDistrict(nextDistrict)}
-              officials={officials}
-              postsList={postsList}
-              approvedMembers={districtApprovedMembers}
-              isLoadingMembers={isLoadingDistrictMembers}
-              membersError={districtMembersError}
-              onRefreshDistrict={() => loadDistrictApprovedMembers(currentDistrict, true)}
-            />
+            {lettersSubView === 'letterpad_central' ? (
+              <LetterpadManagementTab
+                district="सर्व जिल्हे"
+                isSuperOrStatePresident={true}
+                onBackToDirectory={() => setLettersSubView('contact_letters')}
+                onToast={(msg, type) => showToast(msg, type)}
+              />
+            ) : (
+              <div className="space-y-4">
+                {/* TOPMOST PRIMARY FEATURE: महासंघ संपर्क प्रणाली (Immediately visible upon State President login) */}
+                <MahasanghContactSystem
+                  selectedDistrict={currentDistrict}
+                  onDistrictChange={(nextDistrict) => setCurrentDistrict(nextDistrict)}
+                  officials={officials}
+                  postsList={postsList}
+                  approvedMembers={districtApprovedMembers}
+                  isLoadingMembers={isLoadingDistrictMembers}
+                  membersError={districtMembersError}
+                  onRefreshDistrict={() => loadDistrictApprovedMembers(currentDistrict, true)}
+                />
 
-            <div className="bg-white rounded-md border border-slate-300 overflow-hidden">
-              {/* Institutional Header Band */}
-              <div className="bg-[#193568] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-[#efb24b]">
-                <div>
-                  <h2 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-white">
-                    अधिकृत नियुक्ती पत्र वितरण व प्रेषण
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-200 mt-0.5 tabular-nums">
-                    जिल्हा: <strong className="text-white">{currentDistrict}</strong> · एकूण पदाधिकारी:{' '}
-                    <strong className="text-[#efb24b] font-mono">{districtOfficials.length}</strong>
-                  </p>
-                </div>
-              </div>
-
-              {/* 6x2 Vertical Capsule Report & Export Panel (Left: Excel | Right: PDF) */}
-              <div className="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
-                  <div className="text-xs sm:text-sm font-bold text-[#0b1e36]">
-                    अधिकृत अहवाल डाऊनलोड पॅनेल (डावीकडे Excel · उजवीकडे PDF)
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowStatusMatrixModal(true);
-                      ensureFreshSqlData();
-                    }}
-                    className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 text-xs font-bold px-3 py-1 rounded-full inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    title="३४ जिल्ह्यांचा संघटनात्मक सद्यस्थिती तक्ता स्क्रीनवर पहा"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-[#df6b16]" />
-                    <span>३४ जिल्हे तक्ता पहा</span>
-                  </button>
-                </div>
-
-                {/* Column Titles */}
-                <div className="grid grid-cols-2 gap-x-2.5 sm:gap-x-4 text-[11px] sm:text-xs font-extrabold uppercase tracking-wide">
-                  <div className="text-emerald-800 px-2 flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                    <span>Excel डाऊनलोड (६ अहवाल)</span>
-                  </div>
-                  <div className="text-[#0b1e36] px-2 flex items-center gap-1.5">
-                    <Download className="w-3.5 h-3.5 text-[#df6b16] shrink-0" />
-                    <span>PDF डाऊनलोड (लेटरपॅड व स्वाक्षरीसह)</span>
-                  </div>
-                </div>
-
-                {/* 6 Aligned Left-Excel / Right-PDF Vertical Capsule Rows */}
-                <div className="grid grid-cols-2 gap-x-2.5 sm:gap-x-4 gap-y-2">
-                  {[
-                    {
-                      key: 'status',
-                      label: 'संघटना सद्यस्थिती (३४ जिल्हे)',
-                      onExcel: handleDownloadStatusMatrixExcel,
-                      onPdf: handleDownloadStatusMatrixPdf,
-                      excelDisabled: false,
-                      pdfDisabled: false,
-                      excelTitle: '३४ जिल्ह्यांचा संघटना सद्यस्थिती अहवाल Excel फाइल डाऊनलोड करा',
-                      pdfTitle: '३४ जिल्ह्यांचा संघटना सद्यस्थिती अहवाल लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
-                    },
-                    {
-                      key: 'district_exec',
-                      label: 'जिल्हा कार्यकारिणी',
-                      onExcel: handleDownloadDistrictExecutiveExcel,
-                      onPdf: handleDownloadDistrictExecutivePdf,
-                      excelDisabled: districtOfficials.length === 0,
-                      pdfDisabled: districtOfficials.length === 0,
-                      excelTitle: `'${currentDistrict}' जिल्ह्याची अधिकृत कार्यकारिणी Excel फाइल डाऊनलोड करा`,
-                      pdfTitle: `'${currentDistrict}' जिल्ह्याची लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 500 KB) डाऊनलोड करा`,
-                    },
-                    {
-                      key: 'dist_pres',
-                      label: 'सर्व जिल्हाध्यक्ष',
-                      onExcel: handleDownloadDistrictPresidentsExcel,
-                      onPdf: handleDownloadDistrictPresidentsPdf,
-                      excelDisabled: false,
-                      pdfDisabled: false,
-                      excelTitle: 'महाराष्ट्रातील सर्व जिल्हाध्यक्षांची अधिकृत Excel फाइल डाऊनलोड करा',
-                      pdfTitle: 'महाराष्ट्रातील सर्व जिल्हाध्यक्षांची लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
-                    },
-                    {
-                      key: 'taluka_pres',
-                      label: 'सर्व तालुका अध्यक्ष',
-                      onExcel: handleDownloadTalukaPresidentsExcel,
-                      onPdf: handleDownloadTalukaPresidentsPdf,
-                      excelDisabled: false,
-                      pdfDisabled: false,
-                      excelTitle: 'महाराष्ट्रातील सर्व तालुकाध्यक्षांची अधिकृत Excel फाइल डाऊनलोड करा',
-                      pdfTitle: 'महाराष्ट्रातील सर्व तालुकाध्यक्षांची लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
-                    },
-                    {
-                      key: 'members',
-                      label: 'नोंदणीकृत सदस्य',
-                      onExcel: handleDownloadRegisteredMembersExcel,
-                      onPdf: handleDownloadRegisteredMembersPdf,
-                      excelDisabled: false,
-                      pdfDisabled: false,
-                      excelTitle: 'वेबसाईटवर मंजूर झालेले सर्व अधिकृत सदस्य Excel फाइल डाऊनलोड करा',
-                      pdfTitle: 'वेबसाईटवर मंजूर झालेले सर्व अधिकृत सदस्य लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
-                    },
-                    {
-                      key: 'registry',
-                      label: 'नियुक्ती नोंदवही',
-                      onExcel: handleDownloadStatewideRegistryExcel,
-                      onPdf: handleDownloadStatewideRegistryPdf,
-                      excelDisabled: officials.length === 0,
-                      pdfDisabled: officials.length === 0,
-                      excelTitle: 'राज्यस्तरीय नियुक्त्या व नोंदवही Excel फाइल डाऊनलोड करा',
-                      pdfTitle: 'राज्यस्तरीय नियुक्त्या व नोंदवही लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
-                    },
-                  ].map((item) => {
-                    const isThisPdfRunning = activePdfKey === item.key;
-                    const anyPdfRunning = isGeneratingDirPdf || Boolean(activePdfKey);
-                    return (
-                      <React.Fragment key={item.key}>
-                        {/* Left Capsule: Excel */}
-                        <button
-                          type="button"
-                          onClick={item.onExcel}
-                          disabled={item.excelDisabled}
-                          title={item.excelTitle}
-                          className="w-full bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white text-[11px] sm:text-xs font-bold px-3 sm:px-4 py-2 rounded-full shadow-sm flex items-center justify-between gap-1.5 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <FileText className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
-                            <span className="truncate">{item.label}</span>
-                          </span>
-                          <span className="text-[10px] font-extrabold bg-white/15 px-1.5 py-0.5 rounded-full shrink-0 tracking-wide">
-                            Excel
-                          </span>
-                        </button>
-
-                        {/* Right Capsule: PDF */}
-                        <button
-                          type="button"
-                          onClick={item.onPdf}
-                          disabled={item.pdfDisabled || anyPdfRunning}
-                          title={item.pdfTitle}
-                          className="w-full bg-[#0b1e36] hover:bg-[#193568] active:scale-[0.99] text-white text-[11px] sm:text-xs font-bold px-3 sm:px-4 py-2 rounded-full shadow-sm flex items-center justify-between gap-1.5 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            {isThisPdfRunning ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#efb24b] shrink-0" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5 text-[#efb24b] shrink-0" />
-                            )}
-                            <span className="truncate">
-                              {isThisPdfRunning ? 'तयार होत आहे...' : item.label}
-                            </span>
-                          </span>
-                          <span className="text-[10px] font-extrabold bg-[#efb24b]/20 text-[#efb24b] px-1.5 py-0.5 rounded-full shrink-0 tracking-wide">
-                            PDF
-                          </span>
-                        </button>
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* PDF Render Progress Notice */}
-              {(isGeneratingDirPdf || isGeneratingRegistryPdf) && (
-                <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-sm font-semibold flex items-center gap-2">
-                  <RefreshCw className="w-4 h-4 animate-spin text-[#df6b16] shrink-0" />
-                  <span>{pdfProgressStatus || 'कृपया वाट पहा, PDF तयार होत आहे...'}</span>
-                </div>
-              )}
-
-              {/* Members List with प्रमाणपत्र पहा & WhatsApp */}
-              <div>
-                {/* Mobile Clean Rows */}
-                <div className="divide-y divide-slate-200 sm:hidden bg-white">
-                  {districtOfficials.length === 0 ? (
-                    <div className="p-8 text-center text-slate-500 text-sm">
-                      माहिती उपलब्ध नाही.
+                <div className="bg-white rounded-md border border-slate-300 overflow-hidden">
+                  {/* Institutional Header Band */}
+                  <div className="bg-[#193568] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-[#efb24b]">
+                    <div>
+                      <h2 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-white">
+                        अधिकृत नियुक्ती पत्र वितरण व प्रेषण
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-200 mt-0.5 tabular-nums">
+                        जिल्हा: <strong className="text-white">{currentDistrict}</strong> · एकूण पदाधिकारी:{' '}
+                        <strong className="text-[#efb24b] font-mono">{districtOfficials.length}</strong>
+                      </p>
                     </div>
-                  ) : (
-                    districtOfficials.map((m, idx) => {
-                      const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                  </div>
 
-                      return (
-                        <div key={m.id} className="p-3.5 flex flex-col gap-2">
-                          <div className="flex items-start gap-2.5">
-                            <span className="text-sm font-mono font-bold text-slate-500 w-6 shrink-0 pt-0.5 tabular-nums">
-                              {idx + 1}.
-                            </span>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-base font-bold text-[#193568] leading-snug">
-                                {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
-                              </div>
-                              <div className="mt-1">
-                                <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
-                                  {displayPost}
+                  {/* 6x2 Vertical Capsule Report & Export Panel (Left: Excel | Right: PDF) */}
+                  <div className="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                      <div className="text-xs sm:text-sm font-bold text-[#0b1e36]">
+                        अधिकृत अहवाल डाऊनलोड पॅनेल (डावीकडे Excel · उजवीकडे PDF)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowStatusMatrixModal(true);
+                          ensureFreshSqlData();
+                        }}
+                        className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 text-xs font-bold px-3 py-1 rounded-full inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        title="३४ जिल्ह्यांचा संघटनात्मक सद्यस्थिती तक्ता स्क्रीनवर पहा"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#df6b16]" />
+                        <span>३४ जिल्हे तक्ता पहा</span>
+                      </button>
+                    </div>
+
+                    {/* Column Titles */}
+                    <div className="grid grid-cols-2 gap-x-2.5 sm:gap-x-4 text-[11px] sm:text-xs font-extrabold uppercase tracking-wide">
+                      <div className="text-emerald-800 px-2 flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>Excel डाऊनलोड (६ अहवाल)</span>
+                      </div>
+                      <div className="text-[#0b1e36] px-2 flex items-center gap-1.5">
+                        <Download className="w-3.5 h-3.5 text-[#df6b16] shrink-0" />
+                        <span>PDF डाऊनलोड (लेटरपॅड व स्वाक्षरीसह)</span>
+                      </div>
+                    </div>
+
+                    {/* 6 Aligned Left-Excel / Right-PDF Vertical Capsule Rows */}
+                    <div className="grid grid-cols-2 gap-x-2.5 sm:gap-x-4 gap-y-2">
+                      {[
+                        {
+                          key: 'status',
+                          label: 'संघटना सद्यस्थिती (३४ जिल्हे)',
+                          onExcel: handleDownloadStatusMatrixExcel,
+                          onPdf: handleDownloadStatusMatrixPdf,
+                          excelDisabled: false,
+                          pdfDisabled: false,
+                          excelTitle: '३४ जिल्ह्यांचा संघटना सद्यस्थिती अहवाल Excel फाइल डाऊनलोड करा',
+                          pdfTitle: '३४ जिल्ह्यांचा संघटना सद्यस्थिती अहवाल लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
+                        },
+                        {
+                          key: 'district_exec',
+                          label: 'जिल्हा कार्यकारिणी',
+                          onExcel: handleDownloadDistrictExecutiveExcel,
+                          onPdf: handleDownloadDistrictExecutivePdf,
+                          excelDisabled: districtOfficials.length === 0,
+                          pdfDisabled: districtOfficials.length === 0,
+                          excelTitle: `'${currentDistrict}' जिल्ह्याची अधिकृत कार्यकारिणी Excel फाइल डाऊनलोड करा`,
+                          pdfTitle: `'${currentDistrict}' जिल्ह्याची लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 500 KB) डाऊनलोड करा`,
+                        },
+                        {
+                          key: 'dist_pres',
+                          label: 'सर्व जिल्हाध्यक्ष',
+                          onExcel: handleDownloadDistrictPresidentsExcel,
+                          onPdf: handleDownloadDistrictPresidentsPdf,
+                          excelDisabled: false,
+                          pdfDisabled: false,
+                          excelTitle: 'महाराष्ट्रातील सर्व जिल्हाध्यक्षांची अधिकृत Excel फाइल डाऊनलोड करा',
+                          pdfTitle: 'महाराष्ट्रातील सर्व जिल्हाध्यक्षांच्या लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
+                        },
+                        {
+                          key: 'taluka_pres',
+                          label: 'सर्व तालुका अध्यक्ष',
+                          onExcel: handleDownloadTalukaPresidentsExcel,
+                          onPdf: handleDownloadTalukaPresidentsPdf,
+                          excelDisabled: false,
+                          pdfDisabled: false,
+                          excelTitle: 'महाराष्ट्रातील सर्व तालुकाध्यक्षांची अधिकृत Excel फाइल डाऊनलोड करा',
+                          pdfTitle: 'महाराष्ट्रातील सर्व तालुकाध्यक्षांची लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
+                        },
+                        {
+                          key: 'members',
+                          label: 'नोंदणीकृत सदस्य',
+                          onExcel: handleDownloadRegisteredMembersExcel,
+                          onPdf: handleDownloadRegisteredMembersPdf,
+                          excelDisabled: false,
+                          pdfDisabled: false,
+                          excelTitle: 'वेबसाईटवर मंजूर झालेले सर्व अधिकृत सदस्य Excel फाइल डाऊनलोड करा',
+                          pdfTitle: 'वेबसाईटवर मंजूर झालेले सर्व अधिकृत सदस्य लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
+                        },
+                        {
+                          key: 'registry',
+                          label: 'नियुक्ती नोंदवही',
+                          onExcel: handleDownloadStatewideRegistryExcel,
+                          onPdf: handleDownloadStatewideRegistryPdf,
+                          excelDisabled: officials.length === 0,
+                          pdfDisabled: officials.length === 0,
+                          excelTitle: 'राज्यस्तरीय नियुक्त्या व नोंदवही Excel फाइल डाऊनलोड करा',
+                          pdfTitle: 'राज्यस्तरीय नियुक्त्या व नोंदवही लेटरपॅड व स्वाक्षरीसह A4 PDF (≤ 1 MB) डाऊनलोड करा',
+                        },
+                      ].map((item) => {
+                        const isThisPdfRunning = activePdfKey === item.key;
+                        const anyPdfRunning = isGeneratingDirPdf || Boolean(activePdfKey);
+                        return (
+                          <React.Fragment key={item.key}>
+                            {/* Left Capsule: Excel */}
+                            <button
+                              type="button"
+                              onClick={item.onExcel}
+                              disabled={item.excelDisabled}
+                              title={item.excelTitle}
+                              className="w-full bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white text-[11px] sm:text-xs font-bold px-3 sm:px-4 py-2 rounded-full shadow-sm flex items-center justify-between gap-1.5 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                <FileText className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              <span className="text-[10px] font-extrabold bg-white/15 px-1.5 py-0.5 rounded-full shrink-0 tracking-wide">
+                                Excel
+                              </span>
+                            </button>
+
+                            {/* Right Capsule: PDF */}
+                            <button
+                              type="button"
+                              onClick={item.onPdf}
+                              disabled={item.pdfDisabled || anyPdfRunning}
+                              title={item.pdfTitle}
+                              className="w-full bg-[#193568] hover:bg-[#11254a] active:scale-[0.99] text-white text-[11px] sm:text-xs font-bold px-3 sm:px-4 py-2 rounded-full shadow-sm flex items-center justify-between gap-1.5 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                {isThisPdfRunning ? (
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#efb24b] shrink-0" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5 text-[#efb24b] shrink-0" />
+                                )}
+                                <span className="truncate">
+                                  {isThisPdfRunning ? 'PDF तयार होत आहे...' : item.label}
                                 </span>
+                              </span>
+                              <span className="text-[10px] font-extrabold bg-[#efb24b]/20 text-[#efb24b] px-1.5 py-0.5 rounded-full shrink-0 tracking-wide">
+                                PDF
+                              </span>
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* PDF Render Progress Notice */}
+                  {(isGeneratingDirPdf || isGeneratingRegistryPdf) && (
+                    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-sm font-semibold flex items-center gap-2">
+                      <RefreshCw className="w-4 h-4 animate-spin text-[#df6b16] shrink-0" />
+                      <span>{pdfProgressStatus || 'कृपया वाट पहा, PDF तयार होत आहे...'}</span>
+                    </div>
+                  )}
+
+                  {/* Members List with प्रमाणपत्र पहा & WhatsApp */}
+                  <div>
+                    {/* Mobile Clean Rows */}
+                    <div className="divide-y divide-slate-200 sm:hidden bg-white">
+                      {districtOfficials.length === 0 ? (
+                        <div className="p-8 text-center text-slate-500 text-sm">
+                          माहिती उपलब्ध नाही.
+                        </div>
+                      ) : (
+                        districtOfficials.map((m, idx) => {
+                          const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+
+                          return (
+                            <div key={m.id} className="p-3.5 flex flex-col gap-2">
+                              <div className="flex items-start gap-2.5">
+                                <span className="text-sm font-mono font-bold text-slate-500 w-6 shrink-0 pt-0.5 tabular-nums">
+                                  {idx + 1}.
+                                </span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-base font-bold text-[#193568] leading-snug">
+                                    {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
+                                  </div>
+                                  <div className="mt-1">
+                                    <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
+                                      {displayPost}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="pl-8 pt-1 flex flex-col gap-1.5">
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedOfficialForLetter(m)}
+                                    className="flex-1 min-h-[38px] bg-[#193568] hover:bg-[#11254a] text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                  >
+                                    <FileText className="w-3.5 h-3.5 text-[#efb24b]" />
+                                    <span>प्रमाणपत्र पहा</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleShareOnWhatsApp(m)}
+                                    className="min-h-[38px] px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5" />
+                                    <span>WhatsApp</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
-                          </div>
+                          );
+                        })
+                      )}
+                    </div>
 
-                          <div className="pl-8 pt-1 flex flex-col gap-1.5">
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedOfficialForLetter(m)}
-                                className="flex-1 bg-[#193568] hover:bg-[#11254a] text-white text-xs sm:text-sm font-semibold py-2 px-3 rounded-md flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                                प्रमाणपत्र पहा
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleShareOnWhatsApp(m)}
-                                className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold py-2 px-3 rounded-md flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                              >
-                                <Share2 className="w-3.5 h-3.5" />
-                                WhatsApp
-                              </button>
-                            </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(m)}
-                                className="flex-1 bg-white hover:bg-slate-50 text-[#193568] border border-slate-300 text-xs sm:text-sm font-semibold py-1.5 px-2.5 rounded-md flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" /> दुरुस्त करा
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteMember(m)}
-                                className="flex-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs sm:text-sm font-semibold py-1.5 px-2.5 rounded-md flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" /> वगळा
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                {/* Desktop Table */}
-                <div className="hidden sm:block overflow-x-auto bg-white">
-                  <table className="w-full text-left text-sm border-collapse">
-                    <thead className="bg-slate-100 text-[#193568] font-bold border-b border-slate-300">
-                      <tr>
-                        <th className="py-2.5 px-4 w-20 text-center border-r border-slate-200">अनु. क्र.</th>
-                        <th className="py-2.5 px-4 text-sm border-r border-slate-200">पदाधिकाऱ्याचे नाव</th>
-                        <th className="py-2.5 px-4 border-r border-slate-200">बहाल केलेले पद</th>
-                        <th className="py-2.5 px-4 text-center border-r border-slate-200">प्रमाणपत्र</th>
-                        <th className="py-2.5 px-4 text-center border-r border-slate-200">व्हॉट्सअ‍ॅप</th>
-                        <th className="py-2.5 px-4 text-center">कृती</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {districtOfficials.map((m, idx) => (
-                        <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4 text-center font-semibold text-slate-600 font-mono tabular-nums border-r border-slate-200">
-                            {idx + 1}
-                          </td>
-                          <td className="py-3 px-4 font-bold text-[#193568] text-sm sm:text-base border-r border-slate-200">
-                            {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
-                          </td>
-                          <td className="py-3 px-4 border-r border-slate-200">
-                            <span className="font-semibold text-[#9a460b]">
-                              {formatAppointedPostWithTaluka(m.appointedPost, m.taluka)}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-center border-r border-slate-200">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedOfficialForLetter(m)}
-                              className="bg-[#193568] hover:bg-[#11254a] text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                              प्रमाणपत्र पहा
-                            </button>
-                          </td>
-                          <td className="py-3 px-4 text-center border-r border-slate-200">
-                            <button
-                              type="button"
-                              onClick={() => handleShareOnWhatsApp(m)}
-                              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                              WhatsApp
-                            </button>
-                          </td>
-                          <td className="py-3 px-4 text-center space-x-1.5 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditModal(m)}
-                              className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 font-semibold p-1.5 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
-                              title="दुरुस्त करा"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMember(m)}
-                              className="bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-semibold p-1.5 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
-                              title="वगळा"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                    {/* Desktop Table */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-sm">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">
+                            <th className="py-3 px-4 w-14 text-center border-r border-slate-200">अ.क्र.</th>
+                            <th className="py-3 px-4 border-r border-slate-200">पदाधिकारी नाव व पद</th>
+                            <th className="py-3 px-4 border-r border-slate-200">संवर्ग व कार्यक्षेत्र</th>
+                            <th className="py-3 px-4 border-r border-slate-200 w-36">मोबाईल नंबर</th>
+                            <th className="py-3 px-4 text-center border-r border-slate-200 w-36">नियुक्ती पत्र</th>
+                            <th className="py-3 px-4 text-center border-r border-slate-200 w-28">WhatsApp</th>
+                            <th className="py-3 px-4 text-center w-28">कृती</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 bg-white">
+                          {districtOfficials.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="py-8 text-center text-slate-500">
+                                या जिल्ह्यात कोणतेही पदाधिकारी नोंदवलेले नाहीत.
+                              </td>
+                            </tr>
+                          ) : (
+                            districtOfficials.map((m, idx) => {
+                              const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                              return (
+                                <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                                  <td className="py-3 px-4 text-center font-semibold text-slate-600 font-mono tabular-nums border-r border-slate-200">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="py-3 px-4 border-r border-slate-200">
+                                    <div className="flex flex-col items-start gap-1">
+                                      <span className="font-bold text-[#193568] text-sm sm:text-base leading-snug">
+                                        {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
+                                      </span>
+                                      <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
+                                        {displayPost}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4 text-slate-600 border-r border-slate-200">
+                                    <strong className="text-slate-800 block text-sm font-semibold">{normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख')}</strong>
+                                    <span className="text-xs sm:text-sm text-slate-500">{m.workingPlace}</span>
+                                  </td>
+                                  <td className="py-3 px-4 font-semibold text-slate-700 font-mono tabular-nums border-r border-slate-200">
+                                    {m.mobile}
+                                  </td>
+                                  <td className="py-3 px-4 text-center border-r border-slate-200">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedOfficialForLetter(m)}
+                                      className="bg-[#193568] hover:bg-[#11254a] text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <FileText className="w-3.5 h-3.5" />
+                                      प्रमाणपत्र पहा
+                                    </button>
+                                  </td>
+                                  <td className="py-3 px-4 text-center border-r border-slate-200">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleShareOnWhatsApp(m)}
+                                      className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Share2 className="w-3.5 h-3.5" />
+                                      WhatsApp
+                                    </button>
+                                  </td>
+                                  <td className="py-3 px-4 text-center space-x-1.5 whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditModal(m)}
+                                      className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 font-semibold p-1.5 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
+                                      title="दुरुस्त करा"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteMember(m)}
+                                      className="bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-semibold p-1.5 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
+                                      title="वगळा"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
+
           </div>
         )}
       </div>
-
       {/* ========================================================================= */}
       {/* IN-PAGE MODAL 1: DISTRICT PRESIDENT LOGIN (जिल्हाध्यक्ष लॉगिन) */}
       {/* ========================================================================= */}

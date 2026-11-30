@@ -12,7 +12,7 @@ import {
   isRecoverableMysqlSchemaError,
 } from './mysqlSchemaManifest';
 
-test('MYSQL_SCHEMA_MANIFEST defines all 14 core tables and every column used in mysqlRepository.ts', () => {
+test('MYSQL_SCHEMA_MANIFEST defines all 16 core tables and every column used in mysqlRepository.ts', () => {
   const tableNames = MYSQL_SCHEMA_MANIFEST.map((t) => t.table);
   assert.deepEqual(tableNames, [
     'applications',
@@ -29,6 +29,8 @@ test('MYSQL_SCHEMA_MANIFEST defines all 14 core tables and every column used in 
     'district_passwords',
     'leadership_meta',
     'website_feedback',
+    'member_change_requests',
+    'letterpad_outward_entries',
   ]);
   assert.ok(getTotalManifestColumnsCount() >= 130);
 
@@ -69,8 +71,8 @@ test('computeSchemaDiff identifies missing tables, missing columns on existing t
     existingIndexesByTable,
   });
 
-  // 11 missing tables should be queued for CREATE TABLE IF NOT EXISTS
-  assert.equal(diff.tablesToCreate.length, 11);
+  // 13 missing tables should be queued for CREATE TABLE IF NOT EXISTS
+  assert.equal(diff.tablesToCreate.length, 13);
   const createSql = buildCreateTableSql(diff.tablesToCreate[0]);
   assert.match(createSql, /^CREATE TABLE IF NOT EXISTS `/);
   assert.match(createSql, /CHARSET=utf8mb4/);

@@ -327,6 +327,28 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
       { name: 'idx_mcr_created_at', definition: 'INDEX `idx_mcr_created_at` (`created_at`)' },
     ],
   },
+  {
+    table: 'letterpad_outward_entries',
+    marathiLabel: 'लेटर पॅड जावक नोंदवही (letterpad_outward_entries)',
+    primaryKey: 'id',
+    columns: [
+      { name: 'id', definition: 'VARCHAR(128) NOT NULL' },
+      { name: 'district', definition: "VARCHAR(128) NOT NULL DEFAULT ''" },
+      { name: 'serial_no', definition: 'INT NOT NULL DEFAULT 1' },
+      { name: 'outward_year', definition: 'INT NOT NULL DEFAULT 2026' },
+      { name: 'outward_number', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+      { name: 'recipient_type', definition: "VARCHAR(128) NOT NULL DEFAULT ''" },
+      { name: 'recipient_name', definition: "VARCHAR(255) NOT NULL DEFAULT ''" },
+      { name: 'subject', definition: 'TEXT NULL' },
+      { name: 'letter_date', definition: "VARCHAR(32) NOT NULL DEFAULT ''" },
+      { name: 'created_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+      { name: 'updated_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    ],
+    indexes: [
+      { name: 'idx_letterpad_district', definition: 'INDEX `idx_letterpad_district` (`district`)' },
+      { name: 'idx_letterpad_date', definition: 'INDEX `idx_letterpad_date` (`letter_date`)' },
+    ],
+  },
 ];
 
 export function buildCreateTableSql(spec: MysqlTableSpec): string {

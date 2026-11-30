@@ -1952,17 +1952,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                   पेमेंट पूर्ण झाल्यानंतर आपले अधिकृत PDF आय-कार्ड तयार होण्यास सुमारे <strong>५ मिनिटे</strong> लागू शकतात; त्यानंतर वरील <strong>"अर्जाची स्थिती तपासा"</strong> विभागातून आय-कार्ड डाऊनलोड करता येईल.
                 </li>
                 <li>
-                  पेमेंट कट होऊनही १० मिनिटांनंतर अर्ज मंजूर न झाल्यास अथवा पेमेंट पूर्ण करण्यासंदर्भात काही तांत्रिक अडचण असल्यास{' '}
-                  <strong>श्री. ज्ञानेश्वर नंदनवार सर</strong> (मोबाईल / WhatsApp:{' '}
-                  <a
-                    href="https://wa.me/919423484305"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-mono font-bold text-[#193568] underline hover:text-[#df6b16]"
-                  >
-                    9423484305
-                  </a>{' '}
-                  / <span className="font-mono font-bold text-[#193568]">8208494368</span>) यांना पेमेंटचा स्क्रीनशॉट शेअर करावा.
+                  पेमेंट कट होऊनही १० मिनिटांनंतर अर्ज मंजूर न झाल्यास अथवा पेमेंट पूर्ण करण्यासंदर्भात काही तांत्रिक अडचण असल्यास महासंघाच्या अधिकृत संपर्क क्रमांकावर किंवा <a href="mailto:contact@mahasangh.in" className="font-bold text-[#193568] underline">contact@mahasangh.in</a> वर पेमेंटचा स्क्रीनशॉट शेअर करावा.
                 </li>
               </ol>
             </div>

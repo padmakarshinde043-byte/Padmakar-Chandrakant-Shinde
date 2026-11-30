@@ -2098,3 +2098,169 @@ export async function mysqlGetSiteStatsRaw(): Promise<Record<string, any> | null
     lastUpdated: String(r.last_updated || ''),
   };
 }
+
+export interface LetterpadOutwardEntry {
+  id: string;
+  district: string;
+  serialNo: number;
+  outwardYear: number;
+  outwardNumber: string;
+  recipientType: string;
+  recipientName: string;
+  subject: string;
+  letterDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function mysqlListLetterpadEntries(districtFilter?: string): Promise<LetterpadOutwardEntry[]> {
+  await ensureMysqlSchema();
+  const pool = getMysqlPool();
+  let query = 'SELECT * FROM `letterpad_outward_entries`';
+  const params: any[] = [];
+  if (districtFilter && districtFilter.trim()) {
+    query += ' WHERE `district` = ?';
+    params.push(districtFilter.trim());
+  }
+  query += ' ORDER BY `outward_year` DESC, `serial_no` DESC';
+  const [rows] = await pool.query<RowDataPacket[]>(query, params);
+  return rows.map((r) => ({
+    id: String(r.id),
+    district: String(r.district || ''),
+    serialNo: Number(r.serial_no || 1),
+    outwardYear: Number(r.outward_year || 2026),
+    outwardNumber: String(r.outward_number || ''),
+    recipientType: String(r.recipient_type || ''),
+    recipientName: String(r.recipient_name || ''),
+    subject: String(r.subject || ''),
+    letterDate: String(r.letter_date || ''),
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+  }));
+}
+
+export async function mysqlCreateLetterpadEntry(params: {
+  district: string;
+  recipientType: string;
+  recipientName: string;
+  subject: string;
+  letterDate: string;
+}): Promise<LetterpadOutwardEntry> {
+  await ensureMysqlSchema();
+  const pool = getMysqlPool();
+  const district = String(params.district || '').trim();
+  if (!district) throw new Error('जिल्हा आवश्यक आहे.');
+
+  const letterDate = String(params.letterDate || '').trim() || new Date().toISOString().slice(0, 10);
+  const yearMatch = letterDate.match(/^(\d{4})/);
+  const outwardYear = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Get max serial_no for this district
+    const [maxRows] = await conn.query<RowDataPacket[]>(
+      'SELECT MAX(`serial_no`) as maxSerial FROM `letterpad_outward_entries` WHERE `district` = ? FOR UPDATE',
+      [district]
+    );
+    const currentMax = maxRows.length > 0 && maxRows[0].maxSerial != null ? Number(maxRows[0].maxSerial) : 0;
+    const serialNo = currentMax + 1;
+    const outwardNumber = `${String(serialNo).padStart(3, '0')}/${outwardYear}`;
+
+    const id = `lp-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const nowIso = new Date().toISOString();
+
+    await conn.execute(
+      `INSERT INTO \`letterpad_outward_entries\`
+       (id, district, serial_no, outward_year, outward_number, recipient_type, recipient_name, subject, letter_date, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        district,
+        serialNo,
+        outwardYear,
+        outwardNumber,
+        String(params.recipientType || '').trim(),
+        String(params.recipientName || '').trim(),
+        String(params.subject || '').trim(),
+        letterDate,
+        nowIso,
+        nowIso,
+      ]
+    );
+
+    await conn.commit();
+    conn.release();
+
+    return {
+      id,
+      district,
+      serialNo,
+      outwardYear,
+      outwardNumber,
+      recipientType: String(params.recipientType || '').trim(),
+      recipientName: String(params.recipientName || '').trim(),
+      subject: String(params.subject || '').trim(),
+      letterDate,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (err) {
+    await conn.rollback();
+    conn.release();
+    throw err;
+  }
+}
+
+export async function mysqlUpdateLetterpadEntry(params: {
+  id: string;
+  district?: string;
+  isSuperAdmin?: boolean;
+  recipientType?: string;
+  recipientName?: string;
+  subject?: string;
+  letterDate?: string;
+}): Promise<LetterpadOutwardEntry | null> {
+  await ensureMysqlSchema();
+  const pool = getMysqlPool();
+  const id = String(params.id || '').trim();
+  if (!id) return null;
+
+  const [existingRows] = await pool.query<RowDataPacket[]>(
+    'SELECT * FROM `letterpad_outward_entries` WHERE `id` = ? LIMIT 1',
+    [id]
+  );
+  if (!existingRows.length) return null;
+  const curr = existingRows[0];
+
+  if (!params.isSuperAdmin && params.district && curr.district !== params.district) {
+    throw new Error('इतर जिल्ह्याची नोंद बदलण्याची परवानगी नाही.');
+  }
+
+  const recipientType = params.recipientType !== undefined ? String(params.recipientType).trim() : String(curr.recipient_type);
+  const recipientName = params.recipientName !== undefined ? String(params.recipientName).trim() : String(curr.recipient_name);
+  const subject = params.subject !== undefined ? String(params.subject).trim() : String(curr.subject);
+  const letterDate = params.letterDate !== undefined ? String(params.letterDate).trim() : String(curr.letter_date);
+  const nowIso = new Date().toISOString();
+
+  await pool.execute(
+    `UPDATE \`letterpad_outward_entries\`
+     SET recipient_type = ?, recipient_name = ?, subject = ?, letter_date = ?, updated_at = ?
+     WHERE id = ?`,
+    [recipientType, recipientName, subject, letterDate, nowIso, id]
+  );
+
+  return {
+    id,
+    district: String(curr.district),
+    serialNo: Number(curr.serial_no),
+    outwardYear: Number(curr.outward_year),
+    outwardNumber: String(curr.outward_number),
+    recipientType,
+    recipientName,
+    subject,
+    letterDate,
+    createdAt: String(curr.created_at),
+    updatedAt: nowIso,
+  };
+}

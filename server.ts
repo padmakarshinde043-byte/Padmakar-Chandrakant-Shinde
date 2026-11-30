@@ -88,6 +88,9 @@ import {
   mysqlSetPresidentPassword,
   mysqlGetSystemSetting,
   mysqlSaveSystemSetting,
+  mysqlListLetterpadEntries,
+  mysqlCreateLetterpadEntry,
+  mysqlUpdateLetterpadEntry,
 } from './src/db/mysqlRepository';
 import {
   QUICK_PIN_SETTING_KEY,
@@ -2742,6 +2745,162 @@ app.post('/api/db/applications/submit-center-update', appSubmitLimiter, async (r
       return res.status(400).json({ status: 'error', message: err.message });
     }
     return res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+// =========================================================================
+// Letterpad Outward Register (लेटर पॅड जावक नोंदवही) API Routes
+// =========================================================================
+const LETTERPAD_PREVIEW_FILE = path.resolve(process.cwd(), '.letterpad-preview.json');
+
+function loadMockLetterpadEntries(): any[] {
+  try {
+    if (fs.existsSync(LETTERPAD_PREVIEW_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(LETTERPAD_PREVIEW_FILE, 'utf-8'));
+      if (Array.isArray(raw)) return raw;
+    }
+  } catch {}
+  return [];
+}
+
+function saveMockLetterpadEntries(entries: any[]): void {
+  try {
+    fs.writeFileSync(LETTERPAD_PREVIEW_FILE, JSON.stringify(entries, null, 2), {
+      encoding: 'utf-8',
+      mode: 0o600,
+    });
+  } catch (err) {
+    console.warn('Could not persist preview letterpad entries:', err);
+  }
+}
+
+app.get('/api/db/letterpad-entries', requireOfficialEditor, async (req, res) => {
+  try {
+    const session = (req as express.Request & { authSession?: SessionPayload }).authSession;
+    const requestedDistrict = String(req.query.district || '').trim();
+    const effectiveDistrict =
+      session?.role === 'district_admin' && session.district
+        ? session.district
+        : requestedDistrict;
+
+    if (!isMysqlActive()) {
+      const all = loadMockLetterpadEntries();
+      const filtered = effectiveDistrict
+        ? all.filter((e) => e.district === effectiveDistrict)
+        : all;
+      return sendFreshJson(req, res, { status: 'success', mysqlActive: false, items: filtered });
+    }
+
+    const items = await mysqlListLetterpadEntries(effectiveDistrict || undefined);
+    sendFreshJson(req, res, { status: 'success', mysqlActive: true, items });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.post('/api/db/letterpad-entries', requireOfficialEditor, async (req, res) => {
+  try {
+    const session = (req as express.Request & { authSession?: SessionPayload }).authSession;
+    const { district, recipientType, recipientName, subject, letterDate } = req.body || {};
+    const effectiveDistrict =
+      session?.role === 'district_admin' && session.district
+        ? session.district
+        : String(district || '').trim();
+
+    if (!effectiveDistrict) {
+      return res.status(400).json({ status: 'error', message: 'कृपया जिल्हा निवडा.' });
+    }
+
+    if (!isMysqlActive()) {
+      const all = loadMockLetterpadEntries();
+      const districtEntries = all.filter((e) => e.district === effectiveDistrict);
+      const lDate = String(letterDate || '').trim() || new Date().toISOString().slice(0, 10);
+      const yearMatch = lDate.match(/^(\d{4})/);
+      const outwardYear = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+      const maxSerial = districtEntries.reduce((m, e) => Math.max(m, Number(e.serialNo || 0)), 0);
+      const serialNo = maxSerial + 1;
+      const outwardNumber = `${String(serialNo).padStart(3, '0')}/${outwardYear}`;
+      const nowIso = new Date().toISOString();
+
+      const newEntry = {
+        id: `lp-mock-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        district: effectiveDistrict,
+        serialNo,
+        outwardYear,
+        outwardNumber,
+        recipientType: String(recipientType || '').trim(),
+        recipientName: String(recipientName || '').trim(),
+        subject: String(subject || '').trim(),
+        letterDate: lDate,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      all.unshift(newEntry);
+      saveMockLetterpadEntries(all);
+      return sendFreshJson(req, res, { status: 'success', mysqlActive: false, item: newEntry });
+    }
+
+    const created = await mysqlCreateLetterpadEntry({
+      district: effectiveDistrict,
+      recipientType: String(recipientType || ''),
+      recipientName: String(recipientName || ''),
+      subject: String(subject || ''),
+      letterDate: String(letterDate || ''),
+    });
+    sendFreshJson(req, res, { status: 'success', mysqlActive: true, item: created });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.put('/api/db/letterpad-entries/:id', requireOfficialEditor, async (req, res) => {
+  try {
+    const session = (req as express.Request & { authSession?: SessionPayload }).authSession;
+    const entryId = String(req.params.id || '').trim();
+    const { recipientType, recipientName, subject, letterDate } = req.body || {};
+    const isSuper = session?.role === 'super_admin' || session?.role === 'state_president';
+    const userDistrict = session?.role === 'district_admin' ? session.district : undefined;
+
+    if (!isMysqlActive()) {
+      const all = loadMockLetterpadEntries();
+      const idx = all.findIndex((e) => e.id === entryId);
+      if (idx === -1) {
+        return res.status(404).json({ status: 'error', message: 'नोंद आढळली नाही.' });
+      }
+      if (!isSuper && userDistrict && all[idx].district !== userDistrict) {
+        return res.status(403).json({ status: 'error', message: 'परवानगी नाही.' });
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...all[idx],
+        recipientType: recipientType !== undefined ? String(recipientType).trim() : all[idx].recipientType,
+        recipientName: recipientName !== undefined ? String(recipientName).trim() : all[idx].recipientName,
+        subject: subject !== undefined ? String(subject).trim() : all[idx].subject,
+        letterDate: letterDate !== undefined ? String(letterDate).trim() : all[idx].letterDate,
+        updatedAt: nowIso,
+      };
+      all[idx] = updated;
+      saveMockLetterpadEntries(all);
+      return sendFreshJson(req, res, { status: 'success', mysqlActive: false, item: updated });
+    }
+
+    const updated = await mysqlUpdateLetterpadEntry({
+      id: entryId,
+      district: userDistrict,
+      isSuperAdmin: isSuper,
+      recipientType: recipientType !== undefined ? String(recipientType) : undefined,
+      recipientName: recipientName !== undefined ? String(recipientName) : undefined,
+      subject: subject !== undefined ? String(subject) : undefined,
+      letterDate: letterDate !== undefined ? String(letterDate) : undefined,
+    });
+
+    if (!updated) {
+      return res.status(404).json({ status: 'error', message: 'नोंद आढळली नाही.' });
+    }
+    sendFreshJson(req, res, { status: 'success', mysqlActive: true, item: updated });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
   }
 });
 
