@@ -86,7 +86,22 @@ import {
   mysqlGetPresidentPassword,
   mysqlIsPresidentPasswordDefault,
   mysqlSetPresidentPassword,
+  mysqlGetSystemSetting,
+  mysqlSaveSystemSetting,
 } from './src/db/mysqlRepository';
+import {
+  QUICK_PIN_SETTING_KEY,
+  PresidentQuickPinStore,
+  createEmptyQuickPinStore,
+  normalizeQuickPinStore,
+  isValidFourDigitPin,
+  enrollTrustedPresidentDevice,
+  checkTrustedDeviceStatus,
+  verifyTrustedDeviceQuickPin,
+  sanitizeDevicesForClient,
+  revokeTrustedDevices,
+  invalidateAllDevicesOnPasswordChange,
+} from './src/utils/presidentQuickPin';
 import {
   WebsiteFeedbackRecord,
   validateAndNormalizeFeedbackInput,
@@ -1757,6 +1772,12 @@ app.post('/api/auth/president-set-initial-password', async (req, res) => {
     } else {
       mockPresidentPassword = hashPassword(newPassword);
     }
+    try {
+      const currentPinStore = await getPresidentQuickPinStoreUnified();
+      await savePresidentQuickPinStoreUnified(invalidateAllDevicesOnPasswordChange(currentPinStore));
+    } catch (pinErr) {
+      console.warn('Failed to invalidate quick PIN devices on initial password set:', pinErr);
+    }
 
     const token = signSessionToken({ role: 'state_president' });
     setSessionCookie(res, token, req);
@@ -1794,7 +1815,182 @@ app.post('/api/auth/president-change-password', requirePresidentOrSuperAdmin, as
       mockPresidentPassword = hashPassword(newPassword);
     }
 
+    // Automatically invalidate all enrolled mobile quick-PIN devices on password change
+    try {
+      const currentPinStore = await getPresidentQuickPinStoreUnified();
+      await savePresidentQuickPinStoreUnified(invalidateAllDevicesOnPasswordChange(currentPinStore));
+    } catch (pinErr) {
+      console.warn('Failed to invalidate quick PIN devices on password change:', pinErr);
+    }
+
     res.json({ status: 'success' });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+// =========================================================================
+// State President Device-Bound 4-Digit Quick PIN Authentication
+// =========================================================================
+const QUICK_PIN_PREVIEW_FILE = path.resolve(process.cwd(), '.president-quick-pin-preview.json');
+let mockPresidentQuickPinStore: PresidentQuickPinStore | null = null;
+
+async function getPresidentQuickPinStoreUnified(): Promise<PresidentQuickPinStore> {
+  if (isMysqlActive()) {
+    const saved = await mysqlGetSystemSetting<PresidentQuickPinStore>(QUICK_PIN_SETTING_KEY);
+    return normalizeQuickPinStore(saved);
+  }
+  if (!mockPresidentQuickPinStore) {
+    try {
+      if (fs.existsSync(QUICK_PIN_PREVIEW_FILE)) {
+        const raw = JSON.parse(fs.readFileSync(QUICK_PIN_PREVIEW_FILE, 'utf-8'));
+        mockPresidentQuickPinStore = normalizeQuickPinStore(raw);
+      } else {
+        mockPresidentQuickPinStore = createEmptyQuickPinStore();
+      }
+    } catch {
+      mockPresidentQuickPinStore = createEmptyQuickPinStore();
+    }
+  }
+  return mockPresidentQuickPinStore;
+}
+
+async function savePresidentQuickPinStoreUnified(store: PresidentQuickPinStore): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlSaveSystemSetting(QUICK_PIN_SETTING_KEY, store);
+    return;
+  }
+  mockPresidentQuickPinStore = store;
+  try {
+    fs.writeFileSync(QUICK_PIN_PREVIEW_FILE, JSON.stringify(store, null, 2), {
+      encoding: 'utf-8',
+      mode: 0o600,
+    });
+  } catch (err) {
+    console.warn('Could not persist preview quick PIN store:', err);
+  }
+}
+
+app.post('/api/auth/president-quick-pin/status', async (req, res) => {
+  try {
+    const deviceId = String(req.body?.deviceId || '').trim();
+    const deviceSecret = String(req.body?.deviceSecret || '').trim();
+    const store = await getPresidentQuickPinStoreUnified();
+    const status = checkTrustedDeviceStatus(store, deviceId, deviceSecret);
+    res.json({ status: 'success', ...status });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.post('/api/auth/president-quick-pin/enroll', requirePresidentOrSuperAdmin, async (req, res) => {
+  try {
+    const pin = String(req.body?.pin || '').trim();
+    const deviceLabel = String(req.body?.deviceLabel || '').trim();
+    const existingDeviceId = String(req.body?.existingDeviceId || '').trim();
+
+    if (!isValidFourDigitPin(pin)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'कृपया अचूक ४ अंकी (0-9) जलद पिन प्रविष्ट करा.',
+      });
+    }
+
+    const store = await getPresidentQuickPinStoreUnified();
+    const enrolled = enrollTrustedPresidentDevice(store, {
+      pin,
+      deviceLabel,
+      existingDeviceId,
+    });
+    await savePresidentQuickPinStoreUnified(enrolled.nextStore);
+
+    const activeDevices = sanitizeDevicesForClient(enrolled.nextStore);
+    res.json({
+      status: 'success',
+      deviceId: enrolled.deviceId,
+      deviceSecret: enrolled.deviceSecret,
+      deviceLabel: enrolled.deviceLabel,
+      activeDeviceCount: activeDevices.length,
+    });
+  } catch (err: any) {
+    res.status(400).json({ status: 'error', message: err?.message || 'पिन नोंदणी करता आली नाही.' });
+  }
+});
+
+app.post('/api/auth/president-quick-pin/login', async (req, res) => {
+  try {
+    const deviceId = String(req.body?.deviceId || '').trim();
+    const deviceSecret = String(req.body?.deviceSecret || '').trim();
+    const pin = String(req.body?.pin || '').trim();
+
+    const store = await getPresidentQuickPinStoreUnified();
+    const result = verifyTrustedDeviceQuickPin(store, { deviceId, deviceSecret, pin });
+
+    if (result.nextStore !== store) {
+      await savePresidentQuickPinStoreUnified(result.nextStore);
+    }
+
+    if (result.outcome === 'success') {
+      const token = signSessionToken({ role: 'state_president' });
+      setSessionCookie(res, token, req);
+      return res.json({
+        status: 'success',
+        token,
+        deviceLabel: result.deviceLabel,
+      });
+    }
+
+    if (result.outcome === 'locked') {
+      return res.status(429).json({
+        status: 'locked',
+        lockRemainingMinutes: result.lockRemainingMinutes,
+        message: result.message,
+      });
+    }
+
+    if (result.outcome === 'invalid_device') {
+      return res.status(401).json({
+        status: 'error',
+        shouldClearLocal: result.shouldClearLocal,
+        message: result.message,
+      });
+    }
+
+    return res.status(401).json({
+      status: 'error',
+      remainingAttempts: result.remainingAttempts,
+      message: result.message,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.get('/api/auth/president-quick-pin/devices', requirePresidentOrSuperAdmin, async (_req, res) => {
+  try {
+    const store = await getPresidentQuickPinStoreUnified();
+    const devices = sanitizeDevicesForClient(store);
+    res.json({ status: 'success', devices });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.post('/api/auth/president-quick-pin/revoke', requirePresidentOrSuperAdmin, async (req, res) => {
+  try {
+    const deviceId = String(req.body?.deviceId || '').trim();
+    const revokeAll = Boolean(req.body?.revokeAll);
+
+    const store = await getPresidentQuickPinStoreUnified();
+    const { nextStore, revokedCount } = revokeTrustedDevices(store, { deviceId, revokeAll });
+    await savePresidentQuickPinStoreUnified(nextStore);
+    const activeDevices = sanitizeDevicesForClient(nextStore);
+
+    res.json({
+      status: 'success',
+      revokedCount,
+      activeDeviceCount: activeDevices.length,
+    });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'Error' });
   }

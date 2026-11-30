@@ -3,8 +3,15 @@ import { createPortal } from 'react-dom';
 import {
   Search, ShieldCheck, Award, FileText, Share2,
   Lock, Unlock, Plus, Trash2, Edit3, RefreshCw, KeyRound, CheckCircle2,
-  AlertCircle, ChevronRight, ChevronDown, ChevronUp, Phone, MapPin, Building, Calendar, Users, Download, X, Eye, EyeOff, ImageIcon, UserCheck
+  AlertCircle, ChevronRight, ChevronDown, ChevronUp, Phone, MapPin, Building, Calendar, Users, Download, X, Eye, EyeOff, ImageIcon, UserCheck, Smartphone
 } from 'lucide-react';
+import { MahasanghContactSystem } from './MahasanghContactSystem';
+import { PresidentQuickPinPad, PresidentQuickPinManageModal } from './PresidentQuickPinModals';
+import {
+  checkPresidentQuickPinStatus,
+  getLocalPresidentDeviceBinding,
+  clearLocalPresidentDeviceBinding,
+} from '../utils/presidentQuickPinClient';
 import {
   uploadCompressedPhotoToCloudinaryOrFallback,
 } from '../utils/cloudinary';
@@ -234,6 +241,16 @@ export const AppointmentsTab: React.FC = () => {
   const [changeNewPass1, setChangeNewPass1] = useState<string>('');
   const [changeNewPass2, setChangeNewPass2] = useState<string>('');
   const [changePassError, setChangePassError] = useState<string>('');
+
+  // State President Device-Bound 4-Digit Quick PIN states
+  const [presidentLoginMode, setPresidentLoginMode] = useState<'checking' | 'pin' | 'password'>('password');
+  const [presidentQuickPinDeviceLabel, setPresidentQuickPinDeviceLabel] = useState<string>('');
+  const [presidentQuickPinLocked, setPresidentQuickPinLocked] = useState<boolean>(false);
+  const [presidentQuickPinLockMins, setPresidentQuickPinLockMins] = useState<number>(0);
+  const [showPresidentQuickPinManageModal, setShowPresidentQuickPinManageModal] = useState<boolean>(false);
+  const [isThisDeviceQuickPinEnrolled, setIsThisDeviceQuickPinEnrolled] = useState<boolean>(() =>
+    Boolean(getLocalPresidentDeviceBinding())
+  );
 
   // Selected Member for A4 Appointment Letter Modal
   const [selectedOfficialForLetter, setSelectedOfficialForLetter] = useState<OfficialMember | null>(null);
@@ -613,10 +630,40 @@ export const AppointmentsTab: React.FC = () => {
       setActiveSubTab('letters');
       return;
     }
-    // Open in-page modal
+    // Open in-page modal (auto-detects device-bound 4-digit Quick PIN only on President's enrolled mobile)
     setPresidentPasswordInput('');
     setPresidentLoginError('');
+    setIsSettingPresidentInitialPassword(false);
+    setPresidentQuickPinLocked(false);
+    setPresidentQuickPinLockMins(0);
+
+    const localBinding = getLocalPresidentDeviceBinding();
+    if (!localBinding) {
+      setPresidentLoginMode('password');
+      setShowPresidentLoginModal(true);
+      return;
+    }
+
+    setPresidentQuickPinDeviceLabel(localBinding.deviceLabel);
+    setPresidentLoginMode('checking');
     setShowPresidentLoginModal(true);
+
+    checkPresidentQuickPinStatus()
+      .then((status) => {
+        if (status.eligible) {
+          setPresidentQuickPinDeviceLabel(status.deviceLabel || localBinding.deviceLabel);
+          setPresidentQuickPinLocked(status.locked);
+          setPresidentQuickPinLockMins(status.lockRemainingMinutes);
+          setIsThisDeviceQuickPinEnrolled(true);
+          setPresidentLoginMode('pin');
+        } else {
+          setIsThisDeviceQuickPinEnrolled(Boolean(getLocalPresidentDeviceBinding()));
+          setPresidentLoginMode('password');
+        }
+      })
+      .catch(() => {
+        setPresidentLoginMode('password');
+      });
   };
 
   // Submit District Login from in-page modal (verified server-side)
@@ -842,11 +889,13 @@ export const AppointmentsTab: React.FC = () => {
       }
 
       setPresidentSavedPassword('__CUSTOM__');
+      clearLocalPresidentDeviceBinding();
+      setIsThisDeviceQuickPinEnrolled(false);
       setShowChangePresidentPasswordModal(false);
       setChangeOldPass('');
       setChangeNewPass1('');
       setChangeNewPass2('');
-      showToast('राज्याध्यक्ष पासवर्ड यशस्वीरीत्या बदलण्यात आला आहे!', 'success');
+      showToast('राज्याध्यक्ष पासवर्ड बदलला आहे! सुरक्षिततेसाठी जुने जलद पिन डिव्हाइसेस रद्द केले गेले आहेत.', 'success');
     } catch (err: any) {
       setChangePassError('त्रुटी: ' + (err.message || 'पासवर्ड बदलता आला नाही.'));
     }
@@ -912,6 +961,13 @@ export const AppointmentsTab: React.FC = () => {
       setIsLoadingDistrictMembers(false);
     }
   };
+
+  // Auto-load approved district members whenever State President Login (Contact System) is active or district changes
+  useEffect(() => {
+    if (activeSubTab === 'letters' && (isLettersUnlocked || isSuperAdmin) && currentDistrict) {
+      loadDistrictApprovedMembers(currentDistrict);
+    }
+  }, [activeSubTab, isLettersUnlocked, isSuperAdmin, currentDistrict]);
 
   // Select a registered member from the district list & auto-fill all details + lazy-load passport photo
   const handleSelectDistrictMember = async (member: MembershipApplication) => {
@@ -2185,6 +2241,65 @@ export const AppointmentsTab: React.FC = () => {
         {/* ========================================================================= */}
         {activeSubTab === 'letters' && (
           <div className="space-y-4">
+            {/* Compact State President Security & Quick PIN Utility Strip */}
+            <div className="bg-[#193568] text-white rounded-xl border border-[#11254a] px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+                <Award className="w-4 h-4 text-[#efb24b] shrink-0" />
+                <span>राज्याध्यक्ष डॅशबोर्ड</span>
+                <span className="text-slate-300 font-normal hidden sm:inline">
+                  · सक्रिय जिल्हा: <strong className="text-white">{currentDistrict}</strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPresidentQuickPinManageModal(true)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors border ${
+                    isThisDeviceQuickPinEnrolled
+                      ? 'bg-[#efb24b]/20 hover:bg-[#efb24b]/30 text-[#fde68a] border-[#efb24b]/60'
+                      : 'bg-white/10 hover:bg-white/20 text-white border-white/25'
+                  }`}
+                  title="फक्त या मोबाईलवर ४ अंकी जलद पिन लॉगिन सेट किंवा व्यवस्थापित करा"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#efb24b] shrink-0" />
+                  <span>
+                    {isThisDeviceQuickPinEnrolled
+                      ? 'जलद पिन सक्रिय (सेटिंग्ज)'
+                      : 'या मोबाईलवर जलद पिन सेट करा'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChangePassError('');
+                    setChangeOldPass('');
+                    setChangeNewPass1('');
+                    setChangeNewPass2('');
+                    setShowChangePresidentPasswordModal(true);
+                  }}
+                  className="min-h-[38px] bg-white/10 hover:bg-white/20 text-white border border-white/25 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="राज्याध्यक्ष पासवर्ड बदला"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[#efb24b]" />
+                  <span>पासवर्ड बदला</span>
+                </button>
+              </div>
+            </div>
+
+            {/* TOPMOST PRIMARY FEATURE: महासंघ संपर्क प्रणाली (Immediately visible upon State President login) */}
+            <MahasanghContactSystem
+              selectedDistrict={currentDistrict}
+              onDistrictChange={(nextDistrict) => setCurrentDistrict(nextDistrict)}
+              officials={officials}
+              postsList={postsList}
+              approvedMembers={districtApprovedMembers}
+              isLoadingMembers={isLoadingDistrictMembers}
+              membersError={districtMembersError}
+              onRefreshDistrict={() => loadDistrictApprovedMembers(currentDistrict, true)}
+            />
+
             <div className="bg-white rounded-md border border-slate-300 overflow-hidden">
               {/* Institutional Header Band */}
               <div className="bg-[#193568] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-[#efb24b]">
@@ -2197,22 +2312,6 @@ export const AppointmentsTab: React.FC = () => {
                     <strong className="text-[#efb24b] font-mono">{districtOfficials.length}</strong>
                   </p>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setChangePassError('');
-                    setChangeOldPass('');
-                    setChangeNewPass1('');
-                    setChangeNewPass2('');
-                    setShowChangePresidentPasswordModal(true);
-                  }}
-                  className="self-start sm:self-auto bg-white/10 hover:bg-white/20 text-white border border-white/25 text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md flex items-center gap-1.5 cursor-pointer transition-colors"
-                  title="राज्याध्यक्ष पासवर्ड बदला"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-[#efb24b]" />
-                  पासवर्ड बदला
-                </button>
               </div>
 
               {/* 6x2 Vertical Capsule Report & Export Panel (Left: Excel | Right: PDF) */}
@@ -2692,50 +2791,79 @@ export const AppointmentsTab: React.FC = () => {
 
             <div className="p-5">
               {!isSettingPresidentInitialPassword ? (
-                <>
-                  <p className="text-sm text-slate-600 mb-3.5">
-                    संस्थापक राज्याध्यक्ष अधिकृत पासवर्ड प्रविष्ट करा:
-                  </p>
+                presidentLoginMode === 'checking' ? (
+                  <div className="py-8 flex flex-col items-center justify-center gap-2.5 text-slate-600">
+                    <RefreshCw className="w-5 h-5 text-[#193568] animate-spin" />
+                    <span className="text-sm font-semibold">डिव्हाइस पडताळणी सुरू आहे...</span>
+                  </div>
+                ) : presidentLoginMode === 'pin' ? (
+                  <PresidentQuickPinPad
+                    deviceLabel={presidentQuickPinDeviceLabel}
+                    initialLocked={presidentQuickPinLocked}
+                    initialLockMinutes={presidentQuickPinLockMins}
+                    onSuccess={(token) => {
+                      if (token) {
+                        setAuthSessionToken(token);
+                      }
+                      setIsSuperAdmin(true);
+                      setIsManageUnlocked(true);
+                      setIsLettersUnlocked(true);
+                      setShowPresidentLoginModal(false);
+                      setActiveSubTab('letters');
+                      showToast('संस्थापक राज्याध्यक्ष म्हणून स्वागत आहे (जलद पिन)!', 'success');
+                    }}
+                    onSwitchToPassword={(notice) => {
+                      setPresidentLoginMode('password');
+                      setPresidentLoginError(notice || '');
+                    }}
+                    onClose={() => setShowPresidentLoginModal(false)}
+                  />
+                ) : (
+                  <>
+                    <p className="text-sm text-slate-600 mb-3.5">
+                      संस्थापक राज्याध्यक्ष अधिकृत पासवर्ड प्रविष्ट करा:
+                    </p>
 
-                  <form onSubmit={handlePresidentLoginSubmit} className="space-y-3.5">
-                    <div>
-                      <label className="font-semibold text-slate-700 block mb-1">
-                        पासवर्ड:
-                      </label>
-                      <input
-                        type="password"
-                        autoFocus
-                        required
-                        placeholder="गोपनीय पासवर्ड प्रविष्ट करा"
-                        value={presidentPasswordInput}
-                        onChange={(e) => setPresidentPasswordInput(e.target.value)}
-                        className="w-full p-2.5 border border-slate-300 rounded-md text-sm sm:text-base focus:outline-none focus:border-[#193568]"
-                      />
-                    </div>
-
-                    {presidentLoginError && (
-                      <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-md text-sm font-semibold">
-                        {presidentLoginError}
+                    <form onSubmit={handlePresidentLoginSubmit} className="space-y-3.5">
+                      <div>
+                        <label className="font-semibold text-slate-700 block mb-1">
+                          पासवर्ड:
+                        </label>
+                        <input
+                          type="password"
+                          autoFocus
+                          required
+                          placeholder="गोपनीय पासवर्ड प्रविष्ट करा"
+                          value={presidentPasswordInput}
+                          onChange={(e) => setPresidentPasswordInput(e.target.value)}
+                          className="w-full p-2.5 border border-slate-300 rounded-md text-sm sm:text-base focus:outline-none focus:border-[#193568]"
+                        />
                       </div>
-                    )}
 
-                    <div className="pt-2 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowPresidentLoginModal(false)}
-                        className="flex-1 py-2.5 border border-slate-300 rounded-md font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                      >
-                        रद्द करा
-                      </button>
-                      <button
-                        type="submit"
-                        className="flex-1 py-2.5 bg-[#193568] hover:bg-[#11254a] text-white rounded-md font-semibold cursor-pointer"
-                      >
-                        प्रवेश करा
-                      </button>
-                    </div>
-                  </form>
-                </>
+                      {presidentLoginError && (
+                        <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-md text-sm font-semibold">
+                          {presidentLoginError}
+                        </div>
+                      )}
+
+                      <div className="pt-2 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowPresidentLoginModal(false)}
+                          className="flex-1 py-2.5 border border-slate-300 rounded-md font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          रद्द करा
+                        </button>
+                        <button
+                          type="submit"
+                          className="flex-1 py-2.5 bg-[#193568] hover:bg-[#11254a] text-white rounded-md font-semibold cursor-pointer"
+                        >
+                          प्रवेश करा
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                )
               ) : (
                 <div>
                   <p className="text-sm text-slate-600 mb-3.5 leading-relaxed">
@@ -2901,6 +3029,18 @@ export const AppointmentsTab: React.FC = () => {
           </div>
         </ModalPortal>
       )}
+
+      {/* ========================================================================= */}
+      {/* IN-PAGE MODAL 3B: STATE PRESIDENT DEVICE-BOUND 4-DIGIT QUICK PIN MANAGER */}
+      {/* ========================================================================= */}
+      <PresidentQuickPinManageModal
+        isOpen={showPresidentQuickPinManageModal}
+        onClose={() => setShowPresidentQuickPinManageModal(false)}
+        onToast={(msg, type) => showToast(msg, type)}
+        onStatusChanged={() => {
+          setIsThisDeviceQuickPinEnrolled(Boolean(getLocalPresidentDeviceBinding()));
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* MODAL: A4 APPOINTMENT LETTER PREVIEW & HIGH-QUALITY PDF */}
