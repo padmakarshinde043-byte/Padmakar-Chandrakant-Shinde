@@ -2,6 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { ORG_DETAILS } from '../data/mahasanghData';
 import { HeaderPushBellButton } from './PushNotificationPrompt';
 import { resolveTabFromLocation } from '../utils/routes';
+import { MAIN_NAV_PAGES } from '../utils/pageNavigation';
 
 interface HeaderProps {
   currentTab: string;
@@ -14,20 +15,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onPre
   const logoTapCountRef = useRef<number>(0);
   const logoTapTimerRef = useRef<number | null>(null);
 
-  const navItems = [
-    { id: 'home', label: 'मुख्यपृष्ठ' },
-    { id: 'about', label: 'आमच्याबद्दल' },
-    { id: 'leadership', label: 'राज्य नेतृत्व' },
-    { id: 'women_leadership', label: 'महिला आघाडी' },
-    { id: 'division_leadership', label: 'विभाग नेतृत्व' },
-    { id: 'district_leadership', label: 'जिल्हा नेतृत्व' },
-    { id: 'appointments', label: 'जिल्हा पदाधिकारी' },
-    { id: 'advisory', label: 'राज्य सल्लागार मंडळ' },
-    { id: 'news', label: 'बातम्या' },
-    { id: 'circulars', label: 'शासन निर्णय व परिपत्रके' },
-    { id: 'membership', label: 'सदस्यत्व नोंदणी' },
-    { id: 'contact', label: 'संपर्क' },
-  ];
+  const navItems = MAIN_NAV_PAGES;
 
   const handleNavClick = (id: string) => {
     setCurrentTab(id);

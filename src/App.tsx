@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
+import { PageNavigationBar } from './components/PageNavigationBar';
 import { HomeTab } from './components/HomeTab';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { PushNotificationPrompt } from './components/PushNotificationPrompt';
@@ -886,6 +887,11 @@ export function App() {
         </Suspense>
       </main>
 
+      <PageNavigationBar
+        currentTab={currentTab}
+        onNavigate={navigateToTab}
+        onPrefetchTab={prefetchTabChunk}
+      />
       <Footer setCurrentTab={navigateToTab} />
       <OfflineIndicator />
       <PushNotificationPrompt
