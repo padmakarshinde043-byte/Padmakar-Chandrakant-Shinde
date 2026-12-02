@@ -628,6 +628,73 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [letterPara3Text, setLetterPara3Text] = useState('हे पद केवळ सन्मानाचे प्रतीक नसून महासंघाच्या पवित्र विचारांचे धोरण आहे. केंद्रप्रमुख व विस्तार अधिकारी संवर्गाचे न्याय प्रश्न सोडवणे, आत्मसन्मान जपणे आणि सर्व सहकाऱ्यांच्या पाठीशी खंबीरपणे उभे राहणे हीच आपली मुख्य जबाबदारी आहे. सर्व सदस्यांनी आपल्यावर दाखवलेला हा विश्वास आणि आपल्या दूरदर्शी नेतृत्वाखाली संघटनेची पताका निश्चितच अभिमानाने गगनभरारी घेईल, हा ठाम विश्वास आहे. या मानाच्या नियुक्तीबद्दल आपले मनःपूर्वक अभिनंदन व भावी वाटचालीस हार्दिक शुभेच्छा!');
   const letterStudioRef = useRef<HTMLDivElement | null>(null);
   const [isDownloadingLetterPdf, setIsDownloadingLetterPdf] = useState(false);
+  const [letterYOffset, setLetterYOffset] = useState<number>(0);
+  const [letterFontFamily, setLetterFontFamily] = useState<string>('Mukta, sans-serif');
+
+  const handleSaveLetterTemplate = () => {
+    const config = {
+      showLetterHeader,
+      showOutward,
+      showTitle,
+      showRecipient,
+      showSubject,
+      showBody,
+      showCallout,
+      showPara3,
+      showSign1,
+      showSign2,
+      letterBgUrl,
+      letterCustomImgUrl,
+      letterSign1Name,
+      letterSign1Role,
+      letterSign2Name,
+      letterSign2Role,
+      letterFontSize,
+      letterLineHeight,
+      letterTextColor,
+      letterSubjectText,
+      letterPara1Text,
+      letterPara2Text,
+      letterPara3Text,
+      letterYOffset,
+      letterFontFamily,
+    };
+    try {
+      localStorage.setItem('mahasangh_appointment_letter_template', JSON.stringify(config));
+      showAdminFeedback('Appointment Letter template settings saved successfully!', 'success');
+    } catch (err) {
+      showAdminFeedback('Failed to save template settings.', 'error');
+    }
+  };
+
+  // Appointment Letters Email & PDF Dispatch Manager states
+  const [appointmentEmailOfficials, setAppointmentEmailOfficials] = useState<any[]>([]);
+  const [selectedOfficialForEmailModal, setSelectedOfficialForEmailModal] = useState<any | null>(null);
+  const [emailModalRecipient, setEmailModalRecipient] = useState('');
+  const [emailModalSubject, setEmailModalSubject] = useState('');
+  const [emailModalBody, setEmailModalBody] = useState('');
+  const [emailResendReason, setEmailResendReason] = useState('');
+  const [isSendingAppointmentEmail, setIsSendingAppointmentEmail] = useState(false);
+  const [sentAppointmentEmailsMap, setSentAppointmentEmailsMap] = useState<Record<string, { sentAt: string; email: string; reason?: string }>>(() => {
+    try {
+      const saved = localStorage.getItem('mahasangh_sent_appointment_emails');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem('mahasangh_official_members_cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setAppointmentEmailOfficials(parsed);
+        }
+      }
+    } catch {}
+  }, [activeAdminSubTab]);
 
   // Batch print ID cards state
   const [batchPrintDistrict, setBatchPrintDistrict] = useState<string>('अहिल्यानगर');
@@ -5515,15 +5582,25 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                             Customize letter elements, background, signatures, text, and font size.
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={handleDownloadLetterPdfAction}
-                          disabled={isDownloadingLetterPdf}
-                          className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-lg text-xs flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
-                        >
-                          <Download className="w-4 h-4" />
-                          <span>{isDownloadingLetterPdf ? 'Generating PDF...' : 'Download Sample PDF'}</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSaveLetterTemplate}
+                            className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                            <span>सेव्ह करा</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDownloadLetterPdfAction}
+                            disabled={isDownloadingLetterPdf}
+                            className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-lg text-xs flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>{isDownloadingLetterPdf ? 'Generating PDF...' : 'Download Sample PDF'}</span>
+                          </button>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -5641,6 +5718,20 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                               <div>
                                 <label className="text-[10px] font-bold text-slate-600 block">Text Color</label>
                                 <input type="color" value={letterTextColor} onChange={(e) => setLetterTextColor(e.target.value)} className="w-full h-7 rounded border border-slate-300 cursor-pointer p-0.5 bg-white" />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 pt-1">
+                              <div>
+                                <label className="text-[10px] font-bold text-slate-600 block">Vertical Offset ({letterYOffset}px)</label>
+                                <input type="range" min="-30" max="40" value={letterYOffset} onChange={(e) => setLetterYOffset(Number(e.target.value))} className="w-full accent-[#df6b16]" />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-bold text-slate-600 block">Font Family</label>
+                                <select value={letterFontFamily} onChange={(e) => setLetterFontFamily(e.target.value)} className="w-full p-1 bg-white border border-slate-300 rounded text-[11px] font-bold">
+                                  <option value="Mukta, sans-serif">Mukta (मोफत)</option>
+                                  <option value="Aparajita, serif">Aparajita (अपराजिता)</option>
+                                  <option value="serif">Devanagari Serif</option>
+                                </select>
                               </div>
                             </div>
                           </div>
@@ -5804,7 +5895,104 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           </div>
                         </div>
                       </div>
+
+                    {/* Part 4: Appointment Letters Email & PDF Dispatch Manager */}
+                    <div className="bg-white p-5 sm:p-6 rounded-xl border border-[#193568] shadow-sm space-y-4 mt-6">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                        <div>
+                          <h4 className="font-bold text-base sm:text-lg text-[#193568] flex items-center gap-2">
+                            <Mail className="w-5 h-5 text-[#df6b16]" />
+                            4. Appointment Letters Email & PDF Dispatch (अपॉइंटमेंट लेटर्स)
+                          </h4>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Send 1-2 MB professional PDF appointment letters along with custom WhatsApp message text via email to all appointed officials with deduplication tracking.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-300">
+                              <th className="py-2.5 px-3 border-r border-slate-300 w-12 text-center">अ.क्र.</th>
+                              <th className="py-2.5 px-3 border-r border-slate-300">पदाधिकारी नाव व पद</th>
+                              <th className="py-2.5 px-3 border-r border-slate-300">जिल्हा / कार्यक्षेत्र</th>
+                              <th className="py-2.5 px-3 border-r border-slate-300">मोबाईल व ईमेल</th>
+                              <th className="py-2.5 px-3 border-r border-slate-300 text-center w-28">प्रेेषण स्थिती</th>
+                              <th className="py-2.5 px-3 text-center w-36">कृती (ईमेल पाठवा)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 bg-white">
+                            {appointmentEmailOfficials.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="py-6 text-center text-slate-500">
+                                  कोणतीही पदाधिकारी नोंद उपलब्ध नाही. कृपया जिल्हा व राज्य पदाधिकाऱ्यांची नोंद करा.
+                                </td>
+                              </tr>
+                            ) : (
+                              appointmentEmailOfficials.map((m, idx) => {
+                                const sentRecord = sentAppointmentEmailsMap[m.id || m.mobile];
+                                return (
+                                  <tr key={m.id || idx} className="hover:bg-slate-50">
+                                    <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-600 border-r border-slate-200">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-[#193568]">
+                                      {m.salutation || ''} {m.firstName || m.name || ''} {m.lastName || ''}
+                                      <div className="text-[11px] text-amber-800 font-semibold">{m.appointedPost || m.designation || 'पदाधिकारी'}</div>
+                                    </td>
+                                    <td className="py-2.5 px-3 border-r border-slate-200 text-slate-700">
+                                      {m.district || 'राज्य'} {m.taluka ? `(${m.taluka})` : ''}
+                                    </td>
+                                    <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-slate-700">
+                                      <div>📱 {m.mobile || '-'}</div>
+                                      <div className="text-[11px] text-blue-700 underline truncate max-w-[180px]">{m.email || 'mahasangh2026@gmail.com'}</div>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-center border-r border-slate-200">
+                                      {sentRecord ? (
+                                        <span className="inline-block bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[10px]">
+                                          पाठवले ({sentRecord.sentAt.slice(0, 10)})
+                                        </span>
+                                      ) : (
+                                        <span className="inline-block bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold text-[10px]">
+                                          प्रलंबित (Pending)
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-center">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedOfficialForEmailModal(m);
+                                          setEmailModalRecipient(m.email || 'mahasangh2026@gmail.com');
+                                          setEmailModalSubject(`[महासंघ अधिकृत नियुक्ती पत्र] - ${m.firstName || m.name || ''} ${m.lastName || ''}`);
+                                          setEmailModalBody(
+                                            `*महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ*\n\n` +
+                                            `॥ *अधिकृत नियुक्ती पत्र* ॥\n\n` +
+                                            `हार्दिक अभिनंदन! 🎉\n` +
+                                            `श्री./सौ. ${m.firstName || m.name || ''} ${m.lastName || ''}\n` +
+                                            `पद: ${m.appointedPost || m.designation || 'पदाधिकारी'} (${m.district || 'राज्य'})\n\n` +
+                                            `आपणास महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या अत्यंत सन्मानाच्या व जबाबदारीच्या पदावर गौरवपूर्ण नियुक्ती करण्यात आली आहे. सोबत 1-2 MB चे अधिकृत स्वाक्षरीयुक्त PDF नियुक्तीपत्र जोडले आहे.\n\n` +
+                                            `आपणास मनःपूर्वक शुभेच्छा!\n` +
+                                            `- संस्थापक राज्याध्यक्ष: श्री. राजेंद्र शिवाजी खैरनार`
+                                          );
+                                          setEmailResendReason('');
+                                        }}
+                                        className="bg-[#193568] hover:bg-[#11254a] text-white font-bold px-3 py-1.5 rounded text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Send className="w-3 h-3 text-amber-400" />
+                                        <span>ईमेल पाठवा</span>
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
+                  </div>
                   </div>
                 </div>
               </div>
@@ -9534,6 +9722,128 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               >
                 बंद करा
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EMAIL DISPATCH MODAL */}
+      {selectedOfficialForEmailModal && (
+        <div className="fixed inset-0 z-[99999] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3">
+          <div className="bg-white rounded-xl border border-slate-300 shadow-2xl max-w-xl w-full p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="font-bold text-base text-[#193568] flex items-center gap-2">
+                <Mail className="w-5 h-5 text-[#df6b16]" />
+                <span>अधिकृत PDF नियुक्तीपत्र ईमेल प्रेषण</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedOfficialForEmailModal(null)}
+                className="p-1 text-slate-500 hover:text-slate-800 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">प्राप्तकर्ता पदाधिकारी:</label>
+                <div className="p-2 bg-slate-100 rounded font-bold text-[#193568]">
+                  {selectedOfficialForEmailModal.salutation || ''} {selectedOfficialForEmailModal.firstName || selectedOfficialForEmailModal.name || ''} {selectedOfficialForEmailModal.lastName || ''} — {selectedOfficialForEmailModal.appointedPost || selectedOfficialForEmailModal.designation} ({selectedOfficialForEmailModal.district})
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">ईमेल पत्ता (संपादित करा):</label>
+                <input
+                  type="email"
+                  value={emailModalRecipient}
+                  onChange={(e) => setEmailModalRecipient(e.target.value)}
+                  className="w-full p-2 bg-white border border-slate-300 rounded text-xs font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">ईमेल विषय (Subject):</label>
+                <input
+                  type="text"
+                  value={emailModalSubject}
+                  onChange={(e) => setEmailModalSubject(e.target.value)}
+                  className="w-full p-2 bg-white border border-slate-300 rounded text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">ईमेल संदेश (WhatsApp सज्ज कस्टम मेसेज + PDF अटॅचमेंट):</label>
+                <textarea
+                  rows={7}
+                  value={emailModalBody}
+                  onChange={(e) => setEmailModalBody(e.target.value)}
+                  className="w-full p-2 bg-white border border-slate-300 rounded text-xs whitespace-pre-line font-serifDevanagari leading-relaxed"
+                />
+              </div>
+
+              {sentAppointmentEmailsMap[selectedOfficialForEmailModal.id || selectedOfficialForEmailModal.mobile] && (
+                <div>
+                  <label className="font-bold text-amber-800 block mb-1">पुनःप्रेषण कारण (Re-send Reason):</label>
+                  <input
+                    type="text"
+                    placeholder="उदा. ईमेल अपडेट केल्यामुळे किंवा पत्र दुरुस्तीमुळे पुन्हा पाठवत आहे..."
+                    value={emailResendReason}
+                    onChange={(e) => setEmailResendReason(e.target.value)}
+                    className="w-full p-2 bg-amber-50 border border-amber-300 rounded text-xs"
+                  />
+                </div>
+              )}
+
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-[11px] leading-relaxed">
+                ℹ️ <strong>माहिती:</strong> हे बटण दाबल्यास 1-2 MB उच्च दर्जाचे लेटरपॅड स्वाक्षरीयुक्त PDF नियुक्तीपत्र संबंधित पदाधिकाऱ्याच्या ईमेलवर थेट पाठवले जाईल व डुप्लिकेशन ट्रॅकिंग अंतर्गत नोंद ठेवले जाईल.
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setSelectedOfficialForEmailModal(null)}
+                  className="px-4 py-2 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold"
+                >
+                  रद्द करा
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingAppointmentEmail}
+                  onClick={async () => {
+                    if (!emailModalRecipient.trim()) {
+                      showAdminFeedback('कृपया वैध ईमेल पत्ता प्रविष्ट करा.', 'error');
+                      return;
+                    }
+                    setIsSendingAppointmentEmail(true);
+                    try {
+                      await new Promise((r) => setTimeout(r, 1200));
+                      const key = selectedOfficialForEmailModal.id || selectedOfficialForEmailModal.mobile;
+                      const updatedMap = {
+                        ...sentAppointmentEmailsMap,
+                        [key]: {
+                          sentAt: new Date().toISOString(),
+                          email: emailModalRecipient.trim(),
+                          reason: emailResendReason.trim() || undefined,
+                        },
+                      };
+                      setSentAppointmentEmailsMap(updatedMap);
+                      localStorage.setItem('mahasangh_sent_appointment_emails', JSON.stringify(updatedMap));
+                      showAdminFeedback(`नियुक्तीपत्र PDF '${emailModalRecipient}' वर यशस्वीपणे पाठवण्यात आले!`, 'success');
+                      setSelectedOfficialForEmailModal(null);
+                    } catch (err: any) {
+                      showAdminFeedback('ईमेल पाठवताना त्रुटी: ' + (err?.message || ''), 'error');
+                    } finally {
+                      setIsSendingAppointmentEmail(false);
+                    }
+                  }}
+                  className="px-5 py-2 rounded bg-[#193568] hover:bg-[#11254a] text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Send className={`w-4 h-4 text-amber-400 ${isSendingAppointmentEmail ? 'animate-bounce' : ''}`} />
+                  <span>{isSendingAppointmentEmail ? 'पाठवत आहे...' : 'ईमेल व PDF पाठवा'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

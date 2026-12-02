@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { PageNavigationBar } from './components/PageNavigationBar';
@@ -146,7 +146,7 @@ export function App() {
   );
 
   // Unified tab navigation: updates React state AND pushes clean page URL to browser address bar
-  const navigateToTab = React.useCallback((nextTab: string) => {
+  const navigateToTab = useCallback((nextTab: string) => {
     const normalized = normalizeTabId(nextTab);
     setCurrentTabState(normalized);
     syncBrowserUrlForTab(normalized, 'push');
@@ -307,10 +307,10 @@ export function App() {
   // On initial mount (and when switching from /admin or /center-update to public site):
   // Immediately load only Home-critical data (banners + member count) and defer secondary tab prefetches
   // to browser idle time so FCP/LCP/TBT stay fast with zero network waterfall congestion.
-  const hasLoadedPublicStartupRef = React.useRef(false);
-  const hasLoadedNewsAndOrdersRef = React.useRef(false);
+  const hasLoadedPublicStartupRef = useRef(false);
+  const hasLoadedNewsAndOrdersRef = useRef(false);
 
-  const loadSecondaryPublicData = React.useCallback(() => {
+  const loadSecondaryPublicData = useCallback(() => {
     if (hasLoadedNewsAndOrdersRef.current) return;
     hasLoadedNewsAndOrdersRef.current = true;
     Promise.allSettled([fetchNewsCached(false), fetchGovOrders(false)])

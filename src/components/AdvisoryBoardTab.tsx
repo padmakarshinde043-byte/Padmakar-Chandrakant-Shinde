@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { Scale, Compass, Image as ImageIcon } from 'lucide-react';
 import {
   Leader,
@@ -13,7 +13,7 @@ import { fetchDynamicLeaders } from '../services/rkFirebaseService';
 const DYNAMIC_LEADERSHIP_STORAGE_KEY = 'mahasangh_dynamic_leadership_v1';
 
 export const AdvisoryBoardTab: React.FC = () => {
-  const [allLeaders, setAllLeaders] = useState<Leader[]>(() => {
+  const [allLeaders, setAllLeaders] = React.useState<Leader[]>(() => {
     try {
       const stored = localStorage.getItem(DYNAMIC_LEADERSHIP_STORAGE_KEY);
       if (stored) {
@@ -38,7 +38,7 @@ export const AdvisoryBoardTab: React.FC = () => {
     }
   };
 
-  useEffect(() => {
+  React.useEffect(() => {
     loadLeaders(false);
     const onUpdated = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail;

@@ -1767,34 +1767,7 @@ export const AppointmentsTab: React.FC = () => {
     }
   };
 
-  // WhatsApp Share Helper
-  const handleShareOnWhatsApp = (m: OfficialMember) => {
-    const serial = statewideSerialMap.get(m.id) || 1;
-    const serialPadded = String(serial).padStart(2, '0');
-    const fullName = `${m.salutation} ${m.firstName} ${m.middleName ? m.middleName + ' ' : ''}${m.lastName}`;
-    const place = isTalukaLevelPost(m.appointedPost) && m.taluka ? `${m.taluka}, जिल्हा - ${m.district}` : `जिल्हा - ${m.district}`;
-    const committeeInfo = getAppointmentCommitteeInfo(m.appointedPost, m.taluka);
 
-    const text = `*महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ*\n\n` +
-      `॥ *अधिकृत नियुक्ती पत्र* ॥\n` +
-      `नियुक्ती पत्र क्र.: MS/2026/${serialPadded}\n\n` +
-      `हार्दिक अभिनंदन! 🎉\n` +
-      `*${fullName}*\n` +
-      `कार्यक्षेत्र: ${place}\n\n` +
-      `आपली महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या *${committeeInfo.subjectCommitteeText} आपली निवड*:\n` +
-      `⭐ *« ${formatAppointedPostWithTaluka(m.appointedPost, m.taluka)} »* ⭐\n` +
-      `या अत्यंत सन्मानाच्या व जबाबदारीच्या पदावर गौरवपूर्ण नियुक्ती करण्यात आली आहे.\n\n` +
-      `आपणास मनःपूर्वक शुभेच्छा!\n` +
-      `- संस्थापक राज्याध्यक्ष: श्री. राजेंद्र शिवाजी खैरनार`;
-
-    const cleanMobile = (m.mobile || '').replace(/\D/g, '');
-    const encoded = encodeURIComponent(text);
-    const url = cleanMobile.length === 10
-      ? `https://api.whatsapp.com/send?phone=91${cleanMobile}&text=${encoded}`
-      : `https://api.whatsapp.com/send?text=${encoded}`;
-
-    window.open(url, '_blank');
-  };
 
   return (
     <div className="bg-[#f5f7fa] min-h-screen pt-3 pb-6 sm:pt-4 sm:pb-7 text-slate-900">
@@ -2551,18 +2524,10 @@ export const AppointmentsTab: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => setSelectedOfficialForLetter(m)}
-                                    className="flex-1 min-h-[38px] bg-[#193568] hover:bg-[#11254a] text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                    className="w-full min-h-[38px] bg-[#193568] hover:bg-[#11254a] text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                                   >
                                     <FileText className="w-3.5 h-3.5 text-[#efb24b]" />
                                     <span>प्रमाणपत्र पहा</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleShareOnWhatsApp(m)}
-                                    className="min-h-[38px] px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                                  >
-                                    <Share2 className="w-3.5 h-3.5" />
-                                    <span>WhatsApp</span>
                                   </button>
                                 </div>
                               </div>
@@ -2582,14 +2547,13 @@ export const AppointmentsTab: React.FC = () => {
                             <th className="py-3 px-4 border-r border-slate-200">संवर्ग व कार्यक्षेत्र</th>
                             <th className="py-3 px-4 border-r border-slate-200 w-36">मोबाईल नंबर</th>
                             <th className="py-3 px-4 text-center border-r border-slate-200 w-36">नियुक्ती पत्र</th>
-                            <th className="py-3 px-4 text-center border-r border-slate-200 w-28">WhatsApp</th>
                             <th className="py-3 px-4 text-center w-28">कृती</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 bg-white">
                           {districtOfficials.length === 0 ? (
                             <tr>
-                              <td colSpan={7} className="py-8 text-center text-slate-500">
+                              <td colSpan={6} className="py-8 text-center text-slate-500">
                                 या जिल्ह्यात कोणतेही पदाधिकारी नोंदवलेले नाहीत.
                               </td>
                             </tr>
@@ -2626,16 +2590,6 @@ export const AppointmentsTab: React.FC = () => {
                                     >
                                       <FileText className="w-3.5 h-3.5" />
                                       प्रमाणपत्र पहा
-                                    </button>
-                                  </td>
-                                  <td className="py-3 px-4 text-center border-r border-slate-200">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleShareOnWhatsApp(m)}
-                                      className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <Share2 className="w-3.5 h-3.5" />
-                                      WhatsApp
                                     </button>
                                   </td>
                                   <td className="py-3 px-4 text-center space-x-1.5 whitespace-nowrap">
@@ -3129,14 +3083,7 @@ export const AppointmentsTab: React.FC = () => {
                   {isGeneratingLetterPdf ? 'डाऊनलोड होत आहे...' : 'PDF डाऊनलोड'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleShareOnWhatsApp(selectedOfficialForLetter)}
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-3 py-2 rounded-md flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  WhatsApp
-                </button>
+
 
                 <button
                   type="button"
