@@ -149,15 +149,17 @@ export const AppointmentLetterA4Sheet: React.FC<AppointmentLetterA4SheetProps> =
               <div style={{ textAlign: 'center', margin: '10px 0 12px 0' }}>
                 <span
                   style={{
-                    display: 'inline-block',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                     backgroundColor: cfg.accentColor,
                     color: '#ffffff',
                     fontSize: `${titleBadgePx}px`,
                     fontWeight: 700,
-                    padding: '6px 30px 7px 30px',
+                    padding: '7px 38px',
                     borderRadius: '4px',
                     border: `1.5px solid ${cfg.goldColor}`,
-                    lineHeight: 1.35,
+                    lineHeight: 1.2,
                   }}
                 >
                   {cfg.titleText}

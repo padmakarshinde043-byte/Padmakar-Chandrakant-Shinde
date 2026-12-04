@@ -103,7 +103,7 @@ export const DEFAULT_APPOINTMENT_LETTER_TEMPLATE: AppointmentLetterTemplateConfi
   contentTopOffset: 0,
   headerMaxHeight: 175,
 
-  titleText: '॥ अधिकृत नियुक्ती पत्र ॥',
+  titleText: '॥ नियुक्तीपत्र ॥',
   useDynamicSubject: true,
   customSubjectText: 'विषय: महासंघाच्या जिल्हा कार्यकारिणीवर नियुक्तीबाबत...',
   greetingText: 'सस्नेह नमस्कार,',
@@ -211,7 +211,19 @@ export function sanitizeAppointmentLetterTemplate(raw: unknown): AppointmentLett
     contentTopOffset: clampNumber(src.contentTopOffset, -30, 50, base.contentTopOffset),
     headerMaxHeight: clampNumber(src.headerMaxHeight, 100, 230, base.headerMaxHeight),
 
-    titleText: sanitizeText(src.titleText, base.titleText, 120),
+    titleText: (() => {
+      const cleanedTitle = sanitizeText(src.titleText, base.titleText, 120).trim();
+      if (
+        !cleanedTitle ||
+        cleanedTitle === '॥ अधिकृत नियुक्ती पत्र ॥' ||
+        cleanedTitle === 'अधिकृत नियुक्ती पत्र' ||
+        cleanedTitle === '॥ अधिकृत नियुक्तीपत्र ॥' ||
+        cleanedTitle === 'अधिकृत नियुक्तीपत्र'
+      ) {
+        return base.titleText;
+      }
+      return cleanedTitle;
+    })(),
     useDynamicSubject: bool('useDynamicSubject', base.useDynamicSubject),
     customSubjectText: sanitizeText(src.customSubjectText, base.customSubjectText, 300),
     greetingText: sanitizeText(src.greetingText, base.greetingText, 120),
@@ -305,9 +317,9 @@ export function buildUnifiedAppointmentLetterHtml(params: {
           ${
             cfg.showTitle
               ? `<div style="text-align: center; margin: 10px 0 12px 0;">
-                   <span style="display: inline-block; background: ${cfg.accentColor}; color: #ffffff; font-size: ${titleBadgePx}px; font-weight: 700; padding: 6px 30px 7px 30px; border-radius: 4px; border: 1.5px solid ${cfg.goldColor}; line-height: 1.35;">
+                   <div style="display: inline-block; background: ${cfg.accentColor}; color: #ffffff; font-size: ${titleBadgePx}px; font-weight: 700; padding: 2px 38px 13px 38px; border-radius: 4px; border: 1.5px solid ${cfg.goldColor}; line-height: 1.15; text-align: center; vertical-align: middle;">
                      ${escapePdfHtml(cfg.titleText)}
-                   </span>
+                   </div>
                  </div>`
               : ''
           }

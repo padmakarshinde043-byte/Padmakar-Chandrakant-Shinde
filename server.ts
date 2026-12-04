@@ -4115,7 +4115,7 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
 
     const subject =
       customSubject ||
-      `अधिकृत नियुक्ती पत्र (MS/2026/${serialPadded}) — ${fullName} | महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ`;
+      `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ`;
 
     const formattedCustomHtml = customMessage
       ? `<div style="margin: 16px 0; padding: 14px 16px; background: #fffdf7; border: 1px solid #e7d5a8; border-radius: 6px; font-size: 14px; line-height: 1.75; color: #1e293b; white-space: pre-line;">${escapeEmailHtml(
@@ -4128,7 +4128,7 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
         <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden;">
           <div style="background: #193568; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #b8860b; text-align: center;">
             <div style="font-size: 12px; letter-spacing: 0.5px; color: #fde68a; font-weight: 700;">महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ</div>
-            <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700; color: #ffffff;">॥ अधिकृत नियुक्ती पत्र ॥</h1>
+            <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700; color: #ffffff;">॥ नियुक्तीपत्र ॥</h1>
           </div>
 
           <div style="padding: 24px; color: #0f172a; font-size: 14px; line-height: 1.75;">
@@ -4168,7 +4168,7 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
     `;
 
     const plainText = [
-      `महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ — अधिकृत नियुक्ती पत्र`,
+      `महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ — नियुक्तीपत्र`,
       `मा. ${fullName}, हार्दिक अभिनंदन!`,
       `नियुक्ती पत्र क्र.: MS/2026/${serialPadded}`,
       `पद: ${displayPost} (${districtName})`,

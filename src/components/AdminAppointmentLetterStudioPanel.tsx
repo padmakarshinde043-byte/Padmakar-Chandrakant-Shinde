@@ -20,6 +20,8 @@ import {
   Users,
   X,
   ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   OfficialMember,
@@ -81,7 +83,12 @@ interface AdminAppointmentLetterStudioPanelProps {
 type EditorSectionKey = 'visibility' | 'assets' | 'typography' | 'content';
 
 const DEFAULT_EMAIL_GREETING_MESSAGE =
-  'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या वतीने आपल्या या गौरवपूर्ण नियुक्तीबद्दल मनःपूर्वक अभिनंदन! आपले अधिकृत स्वाक्षरीयुक्त A4 नियुक्तीपत्र या ईमेलसोबत PDF स्वरूपात जोडले आहे तसेच खालील सुरक्षित पोर्टल लिंकवरूनही आपण ते कधीही डाऊनलोड करू शकता.';
+  'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या वतीने आपल्या या गौरवपूर्ण नियुक्तीबद्दल मनःपूर्वक अभिनंदन! आपले स्वाक्षरीयुक्त A4 नियुक्तीपत्र या ईमेलसोबत PDF स्वरूपात जोडले आहे तसेच खालील सुरक्षित पोर्टल लिंकवरूनही आपण ते कधीही डाऊनलोड करू शकता.';
+
+const isValidEmailAddress = (email?: string | null): boolean => {
+  const clean = String(email || '').trim();
+  return Boolean(clean) && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
+};
 
 export const AdminAppointmentLetterStudioPanel: React.FC<
   AdminAppointmentLetterStudioPanelProps
@@ -118,15 +125,20 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
   const [selectedDistrict, setSelectedDistrict] = useState<string>('__ALL__');
   const [statusFilter, setStatusFilter] = useState<
-    'all' | 'pending' | 'sent' | 'missing_email'
+    'all' | 'pending' | 'sent' | 'missing_email' | 'failed'
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
 
-  // Inline email editing
+  // Inline email editing in main table
   const [editingEmailId, setEditingEmailId] = useState<string | null>(null);
   const [editingEmailDraft, setEditingEmailDraft] = useState<string>('');
   const [isSavingInlineEmail, setIsSavingInlineEmail] = useState(false);
+
+  // Quick-edit & send drafts for Pending / Invalid / Failed Email Panel
+  const [quickEmailDrafts, setQuickEmailDrafts] = useState<Record<string, string>>({});
+  const [quickRowBusy, setQuickRowBusy] = useState<Record<string, 'saving' | 'sending'>>({});
+  const [showPendingIssuesPanel, setShowPendingIssuesPanel] = useState(true);
 
   // Preview modal for any real official
   const [previewModalOfficial, setPreviewModalOfficial] =
@@ -144,6 +156,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
   // Bulk email modal + live throttled queue
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkModalMode, setBulkModalMode] = useState<'district' | 'selected'>('district');
   const [bulkMessage, setBulkMessage] = useState(DEFAULT_EMAIL_GREETING_MESSAGE);
   const [bulkResendReason, setBulkResendReason] = useState('');
   const [bulkSkipAlreadySent, setBulkSkipAlreadySent] = useState(true);
@@ -153,6 +166,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     processed: number;
     succeeded: number;
     failed: number;
+    skippedPending: number;
     currentName: string;
     failedIds: string[];
   } | null>(null);
@@ -344,17 +358,52 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     }
   };
 
-  // Filtered district officials list
+  // Officials within the currently selected district (or all districts)
+  const districtScopedOfficials = useMemo(() => {
+    if (selectedDistrict === '__ALL__') return dispatchItems;
+    return dispatchItems.filter((item) => item.district === selectedDistrict);
+  }, [dispatchItems, selectedDistrict]);
+
+  const districtValidEmailOfficials = useMemo(
+    () => districtScopedOfficials.filter((item) => isValidEmailAddress(item.resolvedEmail)),
+    [districtScopedOfficials]
+  );
+
+  const districtPendingValidCount = useMemo(
+    () =>
+      districtValidEmailOfficials.filter(
+        (item) =>
+          !(
+            item.dispatchLog?.lastStatus === 'sent' &&
+            (item.dispatchLog?.sendCount || 0) > 0
+          )
+      ).length,
+    [districtValidEmailOfficials]
+  );
+
+  // Officials with missing email, invalid email format, or failed last send
+  const districtIssueOfficials = useMemo(() => {
+    return districtScopedOfficials.filter((item) => {
+      const hasValidEmail = isValidEmailAddress(item.resolvedEmail);
+      const isFailed = item.dispatchLog?.lastStatus === 'failed';
+      return !hasValidEmail || isFailed;
+    });
+  }, [districtScopedOfficials]);
+
+  // Filtered district officials list for main table
   const filteredOfficials = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return dispatchItems.filter((item) => {
-      if (selectedDistrict !== '__ALL__' && item.district !== selectedDistrict) {
-        return false;
-      }
-      const isSent = item.dispatchLog?.lastStatus === 'sent' && (item.dispatchLog?.sendCount || 0) > 0;
+    return districtScopedOfficials.filter((item) => {
+      const hasValidEmail = isValidEmailAddress(item.resolvedEmail);
+      const isSent =
+        item.dispatchLog?.lastStatus === 'sent' &&
+        (item.dispatchLog?.sendCount || 0) > 0;
+      const isFailed = item.dispatchLog?.lastStatus === 'failed';
+
       if (statusFilter === 'sent' && !isSent) return false;
-      if (statusFilter === 'pending' && (isSent || !item.resolvedEmail)) return false;
-      if (statusFilter === 'missing_email' && Boolean(item.resolvedEmail)) return false;
+      if (statusFilter === 'pending' && (isSent || !hasValidEmail)) return false;
+      if (statusFilter === 'missing_email' && hasValidEmail) return false;
+      if (statusFilter === 'failed' && !isFailed && hasValidEmail) return false;
 
       if (q) {
         const hay = [
@@ -373,7 +422,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       }
       return true;
     });
-  }, [dispatchItems, selectedDistrict, statusFilter, searchQuery]);
+  }, [districtScopedOfficials, statusFilter, searchQuery]);
 
   const selectedOfficialsList = useMemo(
     () => dispatchItems.filter((item) => Boolean(selectedIds[item.id])),
@@ -381,7 +430,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
   );
 
   const visibleSelectableOfficials = useMemo(
-    () => filteredOfficials.filter((item) => Boolean(item.resolvedEmail)),
+    () => filteredOfficials.filter((item) => isValidEmailAddress(item.resolvedEmail)),
     [filteredOfficials]
   );
 
@@ -409,27 +458,31 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     }
   };
 
+  const persistEmailOverride = async (officialId: string, cleanEmail: string) => {
+    const res = await fetch('/api/appointment-letter/update-email', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ officialId, email: cleanEmail }),
+    });
+    const data = await res.json();
+    if (!res.ok || data?.status !== 'success') {
+      throw new Error(data?.message || 'ईमेल सेव्ह होऊ शकला नाही.');
+    }
+  };
+
   const handleSaveInlineEmail = async (officialId: string) => {
     const cleanEmail = editingEmailDraft.trim();
-    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    if (cleanEmail && !isValidEmailAddress(cleanEmail)) {
       onFeedback('कृपया वैध ईमेल पत्ता प्रविष्ट करा.', 'error');
       return;
     }
     setIsSavingInlineEmail(true);
     try {
-      const res = await fetch('/api/appointment-letter/update-email', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAuthHeaders(),
-        },
-        body: JSON.stringify({ officialId, email: cleanEmail }),
-      });
-      const data = await res.json();
-      if (!res.ok || data?.status !== 'success') {
-        throw new Error(data?.message || 'ईमेल सेव्ह होऊ शकला नाही.');
-      }
+      await persistEmailOverride(officialId, cleanEmail);
       setEditingEmailId(null);
       setEditingEmailDraft('');
       await loadDispatchListFromServer(true);
@@ -447,7 +500,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     setSingleEmailModalItem(item);
     setSingleRecipientEmail(item.resolvedEmail || '');
     setSingleSubject(
-      `अधिकृत नियुक्ती पत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`
+      `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`
     );
     setSingleMessage(DEFAULT_EMAIL_GREETING_MESSAGE);
     setSingleResendReason('');
@@ -557,9 +610,96 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     }
   };
 
-  const runBulkSendQueue = async (targets: DispatchOfficialItem[]) => {
-    if (targets.length === 0) {
-      onFeedback('पाठवण्यासाठी कोणतेही पात्र पदाधिकारी निवडलेले नाहीत.', 'error');
+  // Save or Save & Send directly from the Pending/Invalid/Failed Quick-Fix Panel
+  const handleQuickSaveEmail = async (item: DispatchOfficialItem) => {
+    const draft = (quickEmailDrafts[item.id] ?? item.resolvedEmail ?? '').trim();
+    if (!isValidEmailAddress(draft)) {
+      onFeedback('कृपया वैध ईमेल पत्ता प्रविष्ट करा (उदा. name@gmail.com).', 'error');
+      return;
+    }
+    setQuickRowBusy((prev) => ({ ...prev, [item.id]: 'saving' }));
+    try {
+      await persistEmailOverride(item.id, draft);
+      setQuickEmailDrafts((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      await loadDispatchListFromServer(true);
+      onFeedback(
+        `'${formatOfficialFullName(item)}' यांचा ईमेल पत्ता (${draft}) सेव्ह झाला.`,
+        'success'
+      );
+    } catch (err: any) {
+      onFeedback('ईमेल सेव्ह करताना त्रुटी: ' + (err?.message || ''), 'error');
+    } finally {
+      setQuickRowBusy((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleQuickSaveAndSendEmail = async (item: DispatchOfficialItem) => {
+    const draft = (quickEmailDrafts[item.id] ?? item.resolvedEmail ?? '').trim();
+    if (!isValidEmailAddress(draft)) {
+      onFeedback('कृपया वैध ईमेल पत्ता प्रविष्ट करा (उदा. name@gmail.com).', 'error');
+      return;
+    }
+    setQuickRowBusy((prev) => ({ ...prev, [item.id]: 'sending' }));
+    try {
+      if (draft !== item.resolvedEmail) {
+        await persistEmailOverride(item.id, draft);
+      }
+      const serialPadded = String(item.serialNo || 1).padStart(2, '0');
+      const fullName = formatOfficialFullName(item);
+      const res = await sendEmailForSingleItem({
+        item,
+        recipientEmail: draft,
+        subject: `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`,
+        customMessage: bulkMessage || DEFAULT_EMAIL_GREETING_MESSAGE,
+        resendReason:
+          item.dispatchLog?.lastStatus === 'failed'
+            ? 'अयशस्वी ईमेल दुरुस्त करून पुन्हा पाठवला'
+            : '',
+      });
+      if (!res.ok) {
+        onFeedback(res.error || 'ईमेल प्रेषण अयशस्वी झाले.', 'error');
+        await loadDispatchListFromServer(true);
+        return;
+      }
+      setQuickEmailDrafts((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      await loadDispatchListFromServer(true);
+      onFeedback(
+        `'${fullName}' यांना '${draft}' वर नियुक्तीपत्र PDF यशस्वीरित्या पाठवले!`,
+        'success'
+      );
+    } catch (err: any) {
+      onFeedback('ईमेल पाठवताना त्रुटी: ' + (err?.message || ''), 'error');
+    } finally {
+      setQuickRowBusy((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const runBulkSendQueue = async (
+    targets: DispatchOfficialItem[],
+    skippedPendingCount = 0
+  ) => {
+    const validTargets = targets.filter((item) => isValidEmailAddress(item.resolvedEmail));
+    if (validTargets.length === 0) {
+      onFeedback(
+        'पाठवण्यासाठी वैध ईमेल असलेले कोणतेही पात्र पदाधिकारी उपलब्ध नाहीत. खालील पेंडिंग यादीत ईमेल जोडून पाठवा.',
+        'error'
+      );
       return;
     }
     setShowBulkModal(false);
@@ -571,23 +711,25 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     let failed = 0;
 
     setBulkProgress({
-      total: targets.length,
+      total: validTargets.length,
       processed: 0,
       succeeded: 0,
       failed: 0,
-      currentName: formatOfficialFullName(targets[0]),
+      skippedPending: skippedPendingCount,
+      currentName: formatOfficialFullName(validTargets[0]),
       failedIds: [],
     });
 
-    for (let i = 0; i < targets.length; i++) {
+    for (let i = 0; i < validTargets.length; i++) {
       if (cancelBulkRef.current) break;
-      const item = targets[i];
+      const item = validTargets[i];
       const fullName = formatOfficialFullName(item);
       setBulkProgress({
-        total: targets.length,
+        total: validTargets.length,
         processed: i,
         succeeded,
         failed,
+        skippedPending: skippedPendingCount,
         currentName: fullName,
         failedIds: [...failedIds],
       });
@@ -616,16 +758,17 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       }
 
       setBulkProgress({
-        total: targets.length,
+        total: validTargets.length,
         processed: i + 1,
         succeeded,
         failed,
+        skippedPending: skippedPendingCount,
         currentName: fullName,
         failedIds: [...failedIds],
       });
 
       // Polite throttle between SMTP deliveries
-      if (i < targets.length - 1 && !cancelBulkRef.current) {
+      if (i < validTargets.length - 1 && !cancelBulkRef.current) {
         await new Promise((r) => setTimeout(r, 600));
       }
     }
@@ -633,39 +776,62 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     setIsBulkSending(false);
     await loadDispatchListFromServer(true);
 
+    if (failed > 0 || skippedPendingCount > 0) {
+      setShowPendingIssuesPanel(true);
+    }
+
+    const pendingSuffix =
+      skippedPendingCount > 0
+        ? ` · ${skippedPendingCount} जणांचे ईमेल नसल्याने पेंडिंग ठेवले आहेत (खाली एडिट करून पाठवता येतील)`
+        : '';
+
     if (failed === 0) {
       onFeedback(
-        `निवडलेल्या सर्व ${succeeded} पदाधिकाऱ्यांना अधिकृत PDF नियुक्तीपत्र ईमेल यशस्वीरित्या पाठवले!`,
+        `${succeeded} वैध ईमेलधारकांना नियुक्तीपत्र PDF यशस्वीरित्या पाठवले!${pendingSuffix}`,
         'success'
       );
     } else {
       onFeedback(
-        `${succeeded} ईमेल यशस्वी झाले, ${failed} अयशस्वी झाले. अयशस्वी नोंदी पुन्हा पाठवण्यासाठी 'अयशस्वी पुन्हा पाठवा' वापरा.`,
+        `${succeeded} ईमेल यशस्वी, ${failed} अयशस्वी झाले${pendingSuffix}. अयशस्वी नोंदी खालील पेंडिंग यादीत ईमेल दुरुस्त करून पाठवता येतील.`,
         'error'
       );
     }
   };
 
+  const bulkScopeOfficials = useMemo(
+    () => (bulkModalMode === 'district' ? districtScopedOfficials : selectedOfficialsList),
+    [bulkModalMode, districtScopedOfficials, selectedOfficialsList]
+  );
+
+  const bulkMissingOrInvalidOfficials = useMemo(
+    () => bulkScopeOfficials.filter((item) => !isValidEmailAddress(item.resolvedEmail)),
+    [bulkScopeOfficials]
+  );
+
+  const bulkValidEmailOfficials = useMemo(
+    () => bulkScopeOfficials.filter((item) => isValidEmailAddress(item.resolvedEmail)),
+    [bulkScopeOfficials]
+  );
+
+  const bulkAlreadySentCount = useMemo(
+    () =>
+      bulkValidEmailOfficials.filter(
+        (item) =>
+          item.dispatchLog?.lastStatus === 'sent' &&
+          (item.dispatchLog?.sendCount || 0) > 0
+      ).length,
+    [bulkValidEmailOfficials]
+  );
+
   const bulkEligibleTargets = useMemo(() => {
-    return selectedOfficialsList.filter((item) => {
-      if (!item.resolvedEmail) return false;
+    return bulkValidEmailOfficials.filter((item) => {
       const isSent =
         item.dispatchLog?.lastStatus === 'sent' &&
         (item.dispatchLog?.sendCount || 0) > 0;
       if (bulkSkipAlreadySent && isSent) return false;
       return true;
     });
-  }, [selectedOfficialsList, bulkSkipAlreadySent]);
-
-  const bulkAlreadySentCount = useMemo(
-    () =>
-      selectedOfficialsList.filter(
-        (item) =>
-          item.dispatchLog?.lastStatus === 'sent' &&
-          (item.dispatchLog?.sendCount || 0) > 0
-      ).length,
-    [selectedOfficialsList]
-  );
+  }, [bulkValidEmailOfficials, bulkSkipAlreadySent]);
 
   return (
     <div className="space-y-6">
@@ -916,7 +1082,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                       [
                         { key: 'showHeaderBanner', label: 'अधिकृत लेटरहेड बॅनर (/heding.jpg)' },
                         { key: 'showOutward', label: 'नियुक्ती पत्र क्र. व दिनांक' },
-                        { key: 'showTitle', label: 'अधिकृत नियुक्ती पत्र शीर्षक' },
+                        { key: 'showTitle', label: 'नियुक्तीपत्र शीर्षक (चॉकलेटी बॉक्स)' },
                         { key: 'showRecipient', label: 'प्रति (पदाधिकारी तपशील)' },
                         { key: 'showSubject', label: 'विषय ओळ (Subject)' },
                         { key: 'showBody', label: 'मुख्य मजकूर (परिच्छेद १ व २)' },
@@ -1372,10 +1538,11 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                 onChange={(e) => setStatusFilter(e.target.value as any)}
                 className="w-full min-h-[42px] px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800"
               >
-                <option value="all">सर्व नोंदी ({filteredOfficials.length})</option>
-                <option value="pending">ईमेल पाठवणे बाकी (ईमेल उपलब्ध)</option>
+                <option value="all">सर्व नोंदी ({districtScopedOfficials.length})</option>
+                <option value="pending">ईमेल पाठवणे बाकी (वैध ईमेल)</option>
                 <option value="sent">आधीच पाठवलेले</option>
-                <option value="missing_email">ईमेल पत्ता उपलब्ध नाही</option>
+                <option value="missing_email">ईमेल उपलब्ध नाही / चुकीचा</option>
+                <option value="failed">अयशस्वी / चुकीचा ईमेल</option>
               </select>
             </div>
 
@@ -1396,7 +1563,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
             </div>
           </div>
 
-          {/* Bulk Selection & Dispatch Toolbar */}
+          {/* Bulk Selection & Non-Blocking District Dispatch Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
               <button
@@ -1428,9 +1595,9 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                     const retryTargets = dispatchItems.filter(
                       (item) =>
                         bulkProgress.failedIds.includes(item.id) &&
-                        Boolean(item.resolvedEmail)
+                        isValidEmailAddress(item.resolvedEmail)
                     );
-                    runBulkSendQueue(retryTargets);
+                    runBulkSendQueue(retryTargets, 0);
                   }}
                   className="min-h-[40px] px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1439,19 +1606,60 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                 </button>
               )}
 
+              {selectedOfficialsList.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isBulkSending}
+                  onClick={() => {
+                    setBulkModalMode('selected');
+                    setShowBulkModal(true);
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#193568] bg-white hover:bg-slate-50 text-[#193568] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5 text-[#df6b16]" />
+                  <span>निवडलेल्यांना पाठवा ({selectedOfficialsList.length})</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                disabled={selectedOfficialsList.length === 0 || isBulkSending}
-                onClick={() => setShowBulkModal(true)}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors"
+                disabled={districtValidEmailOfficials.length === 0 || isBulkSending}
+                onClick={() => {
+                  setBulkModalMode('district');
+                  setShowBulkModal(true);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors tabular-nums"
+                title="ईमेल नसलेले सदस्य पेंडिंग राहतील; सर्व वैध ईमेलधारकांना लगेच मेल जातील"
               >
                 <Send className="w-3.5 h-3.5 text-[#efb24b]" />
                 <span>
-                  निवडलेल्यांना ईमेल पाठवा ({selectedOfficialsList.length})
+                  {selectedDistrict === '__ALL__'
+                    ? `सर्व पात्र ईमेल पाठवा (${districtPendingValidCount > 0 ? districtPendingValidCount : districtValidEmailOfficials.length}/${districtScopedOfficials.length})`
+                    : `${selectedDistrict} जिल्हा ईमेल पाठवा (${districtPendingValidCount > 0 ? districtPendingValidCount : districtValidEmailOfficials.length}/${districtScopedOfficials.length})`}
                 </span>
               </button>
             </div>
           </div>
+
+          {/* Non-blocking dispatch info note */}
+          {districtIssueOfficials.length > 0 && (
+            <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              <span>
+                <strong className="text-[#193568]">
+                  {selectedDistrict === '__ALL__' ? 'सर्व जिल्हे' : `${selectedDistrict} जिल्हा`}:
+                </strong>{' '}
+                एकूण <strong className="font-mono tabular-nums">{districtScopedOfficials.length}</strong> पैकी{' '}
+                <strong className="text-emerald-700 font-mono tabular-nums">
+                  {districtValidEmailOfficials.length}
+                </strong>{' '}
+                वैध ईमेलना तात्काळ मेल पाठवता येतील —{' '}
+                <strong className="text-amber-800 font-mono tabular-nums">
+                  {districtIssueOfficials.length}
+                </strong>{' '}
+                पेंडिंग / चुकीचे ईमेल खालील बॉक्समध्ये एडिट करून नंतर पाठवता येतील (प्रेषण थांबणार नाही).
+              </span>
+            </div>
+          )}
 
           {/* Live Bulk Queue Progress Bar */}
           {bulkProgress && (isBulkSending || bulkProgress.processed > 0) && (
@@ -1466,7 +1674,11 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                   <span>
                     {isBulkSending
                       ? `ईमेल पाठवत आहे (${bulkProgress.processed}/${bulkProgress.total}): ${bulkProgress.currentName}`
-                      : `सामूहिक प्रेषण पूर्ण: ${bulkProgress.succeeded} यशस्वी · ${bulkProgress.failed} अयशस्वी`}
+                      : `सामूहिक प्रेषण पूर्ण: ${bulkProgress.succeeded} यशस्वी · ${bulkProgress.failed} अयशस्वी${
+                          bulkProgress.skippedPending > 0
+                            ? ` · ${bulkProgress.skippedPending} पेंडिंग (ईमेल नाही/चुकीचा)`
+                            : ''
+                        }`}
                   </span>
                 </div>
                 {isBulkSending ? (
@@ -1499,6 +1711,140 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                   }}
                 />
               </div>
+            </div>
+          )}
+
+          {/* Dedicated Pending / Missing / Invalid / Failed Emails Quick-Edit & Send Panel */}
+          {districtIssueOfficials.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/40 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowPendingIssuesPanel((prev) => !prev)}
+                className="w-full px-4 py-3 bg-amber-50 hover:bg-amber-100/70 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-bold text-amber-950">
+                      ईमेल नसलेले / चुकीचे किंवा अयशस्वी (पेंडिंग) — येथे ईमेल एडिट करून पाठवा ({districtIssueOfficials.length})
+                    </div>
+                    <div className="text-[11px] text-amber-900/80">
+                      या सदस्यांमुळे जिल्ह्यातील इतर ईमेल प्रेषण थांबणार नाही. येथे योग्य ईमेल टाकून थेट &apos;सेव्ह करून पाठवा&apos; क्लिक करा.
+                    </div>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-900">
+                  <span>{showPendingIssuesPanel ? 'लपवा' : 'यादी पहा'}</span>
+                  {showPendingIssuesPanel ? (
+                    <ChevronUp className="w-4 h-4" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </span>
+              </button>
+
+              {showPendingIssuesPanel && (
+                <div className="max-h-[360px] overflow-y-auto divide-y divide-amber-200/80 bg-white">
+                  {districtIssueOfficials.map((item) => {
+                    const fullName = formatOfficialFullName(item);
+                    const displayPost = formatAppointedPostWithTaluka(
+                      item.appointedPost,
+                      item.taluka
+                    );
+                    const serialPadded = String(item.serialNo || 1).padStart(2, '0');
+                    const draftValue =
+                      quickEmailDrafts[item.id] !== undefined
+                        ? quickEmailDrafts[item.id]
+                        : item.resolvedEmail || '';
+                    const rowBusy = quickRowBusy[item.id];
+                    const hasAnyEmailText = Boolean(item.resolvedEmail?.trim());
+                    const isEmailValid = isValidEmailAddress(item.resolvedEmail);
+                    const isFailed = item.dispatchLog?.lastStatus === 'failed';
+
+                    let issueLabel = 'ईमेल पत्ता उपलब्ध नाही (पेंडिंग)';
+                    if (hasAnyEmailText && !isEmailValid) {
+                      issueLabel = 'चुकीचा ईमेल फॉरमॅट — दुरुस्त करा';
+                    } else if (isFailed) {
+                      issueLabel = item.dispatchLog?.lastError
+                        ? `प्रेषण अयशस्वी: ${item.dispatchLog.lastError}`
+                        : 'प्रेषण अयशस्वी — ईमेल तपासून पुन्हा पाठवा';
+                    }
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 sm:px-4 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 hover:bg-amber-50/30"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-mono text-[11px] font-bold text-[#851216] tabular-nums">
+                              MS/2026/{serialPadded}
+                            </span>
+                            <span className="font-bold text-xs sm:text-[13px] text-[#193568]">
+                              {fullName}
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              ({displayPost} · {item.district})
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                            <span className="font-mono text-slate-600 tabular-nums">
+                              मो.: {item.mobile || '—'}
+                            </span>
+                            <span className="font-semibold text-rose-700">{issueLabel}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 lg:w-[430px] shrink-0">
+                          <input
+                            type="email"
+                            value={draftValue}
+                            disabled={Boolean(rowBusy) || isBulkSending}
+                            onChange={(e) =>
+                              setQuickEmailDrafts((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="योग्य ईमेल पत्ता टाका (उदा. name@gmail.com)"
+                            className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 focus:border-[#193568] bg-white text-xs font-mono text-slate-800"
+                          />
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={Boolean(rowBusy) || isBulkSending || !draftValue.trim()}
+                              onClick={() => handleQuickSaveEmail(item)}
+                              className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45"
+                            >
+                              {rowBusy === 'saving' ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Save className="w-3.5 h-3.5 text-[#193568]" />
+                              )}
+                              <span>सेव्ह</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(rowBusy) || isBulkSending || !draftValue.trim()}
+                              onClick={() => handleQuickSaveAndSendEmail(item)}
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45"
+                            >
+                              {rowBusy === 'sending' ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#efb24b]" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5 text-[#efb24b]" />
+                              )}
+                              <span>
+                                {rowBusy === 'sending' ? 'पाठवत आहे...' : 'सेव्ह करून पाठवा'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -1572,7 +1918,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                         <input
                           type="checkbox"
                           checked={Boolean(selectedIds[item.id])}
-                          disabled={!item.resolvedEmail || isBulkSending}
+                          disabled={!isValidEmailAddress(item.resolvedEmail) || isBulkSending}
                           onChange={(e) => {
                             const checked = e.target.checked;
                             setSelectedIds((prev) => {
@@ -1583,9 +1929,9 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                             });
                           }}
                           title={
-                            item.resolvedEmail
+                            isValidEmailAddress(item.resolvedEmail)
                               ? 'ईमेलसाठी निवडा'
-                              : 'आधी वैध ईमेल पत्ता जोडा'
+                              : 'आधी वैध ईमेल पत्ता जोडा / दुरुस्त करा'
                           }
                           className="w-4 h-4 rounded accent-[#193568] cursor-pointer disabled:opacity-40"
                         />
@@ -1651,14 +1997,23 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                           <div className="mt-1 flex items-center gap-1.5">
                             {item.resolvedEmail ? (
                               <span
-                                className="font-mono text-[11px] text-slate-800 truncate max-w-[195px]"
-                                title={item.resolvedEmail}
+                                className={`font-mono text-[11px] truncate max-w-[195px] ${
+                                  isValidEmailAddress(item.resolvedEmail)
+                                    ? 'text-slate-800'
+                                    : 'text-rose-700 font-semibold'
+                                }`}
+                                title={
+                                  isValidEmailAddress(item.resolvedEmail)
+                                    ? item.resolvedEmail
+                                    : `चुकीचा ईमेल: ${item.resolvedEmail}`
+                                }
                               >
                                 {item.resolvedEmail}
+                                {!isValidEmailAddress(item.resolvedEmail) && ' (चुकीचा)'}
                               </span>
                             ) : (
                               <span className="text-[11px] font-semibold text-rose-700">
-                                ईमेल उपलब्ध नाही
+                                ईमेल उपलब्ध नाही (पेंडिंग)
                               </span>
                             )}
                             <button
@@ -1957,7 +2312,13 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="font-bold text-base text-[#193568] flex items-center gap-2">
                 <Send className="w-4 h-4 text-[#df6b16]" />
-                <span>सामूहिक नियुक्तीपत्र ईमेल प्रेषण पुष्टीकरण</span>
+                <span>
+                  {bulkModalMode === 'district'
+                    ? selectedDistrict === '__ALL__'
+                      ? 'सर्व जिल्ह्यांतील ईमेल प्रेषण पुष्टीकरण'
+                      : `${selectedDistrict} जिल्हा ईमेल प्रेषण पुष्टीकरण`
+                    : 'निवडलेल्या पदाधिकाऱ्यांना ईमेल प्रेषण पुष्टीकरण'}
+                </span>
               </h3>
               <button
                 type="button"
@@ -1969,24 +2330,38 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-lg border border-slate-200 tabular-nums">
+              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200 tabular-nums">
                 <div>
-                  <div className="text-slate-500">निवडलेले एकूण</div>
+                  <div className="text-[11px] text-slate-500">एकूण पदाधिकारी</div>
                   <div className="text-lg font-bold text-[#193568] font-mono">
-                    {selectedOfficialsList.length}
+                    {bulkScopeOfficials.length}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">प्रत्यक्ष पाठवले जाणारे</div>
+                  <div className="text-[11px] text-slate-500">ईमेल पाठवले जाणारे</div>
                   <div className="text-lg font-bold text-emerald-700 font-mono">
                     {bulkEligibleTargets.length}
                   </div>
                 </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">पेंडिंग (ईमेल नाही/चुकीचा)</div>
+                  <div className="text-lg font-bold text-amber-700 font-mono">
+                    {bulkMissingOrInvalidOfficials.length}
+                  </div>
+                </div>
               </div>
 
+              {bulkMissingOrInvalidOfficials.length > 0 && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed">
+                  <strong>नोंद:</strong> एकूण {bulkScopeOfficials.length} पैकी{' '}
+                  <strong>{bulkMissingOrInvalidOfficials.length}</strong> सदस्यांचा ईमेल आयडी नाही किंवा चुकीचा आहे. ते पेंडिंग यादीत सुरक्षित राहतील व उर्वरित{' '}
+                  <strong>{bulkEligibleTargets.length}</strong> वैध ईमेलधारकांना लगेच नियुक्तीपत्र पाठवले जाईल. पेंडिंग सदस्यांचे ईमेल तुम्ही नंतर कधीही एडिट करून पाठवू शकता.
+                </div>
+              )}
+
               {bulkAlreadySentCount > 0 && (
-                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
-                  <label className="flex items-center gap-2 font-semibold text-amber-900 cursor-pointer">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                  <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={bulkSkipAlreadySent}
@@ -2003,7 +2378,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                       value={bulkResendReason}
                       onChange={(e) => setBulkResendReason(e.target.value)}
                       placeholder="पुन्हा पाठवण्याचे कारण नमूद करा..."
-                      className="w-full min-h-[38px] px-2.5 py-1.5 bg-white border border-amber-300 rounded text-xs"
+                      className="w-full min-h-[38px] px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
                     />
                   )}
                 </div>
@@ -2022,7 +2397,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
               </div>
 
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600 text-[11px] leading-relaxed">
-                प्रत्येक पदाधिकाऱ्यासाठी स्वतंत्र नाव, पदनाम, तालुका व जावक क्रमांकाचे A4 PDF तयार करून क्रमाने <code>contact@mahasangh.in</code> वरून पाठवले जाईल.
+                प्रत्येक पात्र पदाधिकाऱ्यासाठी स्वतंत्र नाव, पदनाम, तालुका व जावक क्रमांकाचे A4 PDF तयार करून क्रमाने <code>contact@mahasangh.in</code> वरून पाठवले जाईल. एखाद्या मेलमध्ये त्रुटी आल्यास पुढील प्रेषण न थांबता सुरू राहील.
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -2041,11 +2416,16 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                       bulkAlreadySentCount > 0 &&
                       !bulkResendReason.trim())
                   }
-                  onClick={() => runBulkSendQueue(bulkEligibleTargets)}
+                  onClick={() =>
+                    runBulkSendQueue(
+                      bulkEligibleTargets,
+                      bulkMissingOrInvalidOfficials.length
+                    )
+                  }
                   className="min-h-[40px] px-5 py-2 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                 >
                   <Send className="w-4 h-4 text-[#efb24b]" />
-                  <span>{bulkEligibleTargets.length} ईमेल पाठवणे सुरू करा</span>
+                  <span>{bulkEligibleTargets.length} वैध ईमेल पाठवा</span>
                 </button>
               </div>
             </div>
