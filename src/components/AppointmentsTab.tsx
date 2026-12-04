@@ -255,11 +255,7 @@ export const AppointmentsTab: React.FC = () => {
     Boolean(getLocalPresidentDeviceBinding())
   );
 
-  // Selected Member for A4 Appointment Letter Modal
-  const [selectedOfficialForLetter, setSelectedOfficialForLetter] = useState<OfficialMember | null>(null);
-
   // PDF Generation loading states
-  const [isGeneratingLetterPdf, setIsGeneratingLetterPdf] = useState<boolean>(false);
   const [isGeneratingDirPdf, setIsGeneratingDirPdf] = useState<boolean>(false);
   const [isGeneratingRegistryPdf, setIsGeneratingRegistryPdf] = useState<boolean>(false);
   const [activePdfKey, setActivePdfKey] = useState<string | null>(null);
@@ -1274,20 +1270,7 @@ export const AppointmentsTab: React.FC = () => {
     }
   };
 
-  // PDF Trigger 1: Single Member A4 Appointment Letter
-  const handleDownloadSingleLetterPdf = async () => {
-    if (!selectedOfficialForLetter) return;
-    setIsGeneratingLetterPdf(true);
-    try {
-      const serialNo = statewideSerialMap.get(selectedOfficialForLetter.id) || 1;
-      await generateSingleLetterPdf(selectedOfficialForLetter, serialNo);
-      showToast('नियुक्ती पत्र PDF यशस्वीपणे डाऊनलोड झाले!', 'success');
-    } catch (err: any) {
-      showToast('PDF तयार करताना त्रुटी आली: ' + err.message, 'error');
-    } finally {
-      setIsGeneratingLetterPdf(false);
-    }
-  };
+
 
   // Fresh SQL Data Synchronizer for Exports & Matrix (Direct from HostKarle MySQL or synced local cache)
   const ensureFreshSqlData = async (): Promise<{
@@ -2327,7 +2310,7 @@ export const AppointmentsTab: React.FC = () => {
                   <div className="bg-[#193568] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-[#efb24b]">
                     <div>
                       <h2 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-white">
-                        अधिकृत नियुक्ती पत्र वितरण व प्रेषण
+                        अधिकृत अहवाल व नोंदवही डाऊनलोड
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-200 mt-0.5 tabular-nums">
                         जिल्हा: <strong className="text-white">{currentDistrict}</strong> · एकूण पदाधिकारी:{' '}
@@ -2483,141 +2466,11 @@ export const AppointmentsTab: React.FC = () => {
 
                   {/* PDF Render Progress Notice */}
                   {(isGeneratingDirPdf || isGeneratingRegistryPdf) && (
-                    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-sm font-semibold flex items-center gap-2">
+                    <div className="bg-amber-50 border-t border-amber-200 text-amber-900 px-4 py-2.5 text-sm font-semibold flex items-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-[#df6b16] shrink-0" />
                       <span>{pdfProgressStatus || 'कृपया वाट पहा, PDF तयार होत आहे...'}</span>
                     </div>
                   )}
-
-                  {/* Members List with प्रमाणपत्र पहा & WhatsApp */}
-                  <div>
-                    {/* Mobile Clean Rows */}
-                    <div className="divide-y divide-slate-200 sm:hidden bg-white">
-                      {districtOfficials.length === 0 ? (
-                        <div className="p-8 text-center text-slate-500 text-sm">
-                          माहिती उपलब्ध नाही.
-                        </div>
-                      ) : (
-                        districtOfficials.map((m, idx) => {
-                          const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
-
-                          return (
-                            <div key={m.id} className="p-3.5 flex flex-col gap-2">
-                              <div className="flex items-start gap-2.5">
-                                <span className="text-sm font-mono font-bold text-slate-500 w-6 shrink-0 pt-0.5 tabular-nums">
-                                  {idx + 1}.
-                                </span>
-                                <div className="flex-1 min-w-0">
-                                  <div className="text-base font-bold text-[#193568] leading-snug">
-                                    {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
-                                  </div>
-                                  <div className="mt-1">
-                                    <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
-                                      {displayPost}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="pl-8 pt-1 flex flex-col gap-1.5">
-                                <div className="flex gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedOfficialForLetter(m)}
-                                    className="w-full min-h-[38px] bg-[#193568] hover:bg-[#11254a] text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                                  >
-                                    <FileText className="w-3.5 h-3.5 text-[#efb24b]" />
-                                    <span>प्रमाणपत्र पहा</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {/* Desktop Table */}
-                    <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-sm">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">
-                            <th className="py-3 px-4 w-14 text-center border-r border-slate-200">अ.क्र.</th>
-                            <th className="py-3 px-4 border-r border-slate-200">पदाधिकारी नाव व पद</th>
-                            <th className="py-3 px-4 border-r border-slate-200">संवर्ग व कार्यक्षेत्र</th>
-                            <th className="py-3 px-4 border-r border-slate-200 w-36">मोबाईल नंबर</th>
-                            <th className="py-3 px-4 text-center border-r border-slate-200 w-36">नियुक्ती पत्र</th>
-                            <th className="py-3 px-4 text-center w-28">कृती</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 bg-white">
-                          {districtOfficials.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="py-8 text-center text-slate-500">
-                                या जिल्ह्यात कोणतेही पदाधिकारी नोंदवलेले नाहीत.
-                              </td>
-                            </tr>
-                          ) : (
-                            districtOfficials.map((m, idx) => {
-                              const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
-                              return (
-                                <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                                  <td className="py-3 px-4 text-center font-semibold text-slate-600 font-mono tabular-nums border-r border-slate-200">
-                                    {idx + 1}
-                                  </td>
-                                  <td className="py-3 px-4 border-r border-slate-200">
-                                    <div className="flex flex-col items-start gap-1">
-                                      <span className="font-bold text-[#193568] text-sm sm:text-base leading-snug">
-                                        {m.salutation} {m.firstName} {m.middleName ? m.middleName + ' ' : ''}{m.lastName}
-                                      </span>
-                                      <span className="inline-block bg-amber-50/70 text-[#9a460b] border border-amber-200 px-2 py-0.5 rounded text-xs sm:text-sm font-semibold">
-                                        {displayPost}
-                                      </span>
-                                    </div>
-                                  </td>
-                                  <td className="py-3 px-4 text-slate-600 border-r border-slate-200">
-                                    <strong className="text-slate-800 block text-sm font-semibold">{normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख')}</strong>
-                                    <span className="text-xs sm:text-sm text-slate-500">{m.workingPlace}</span>
-                                  </td>
-                                  <td className="py-3 px-4 font-semibold text-slate-700 font-mono tabular-nums border-r border-slate-200">
-                                    {m.mobile}
-                                  </td>
-                                  <td className="py-3 px-4 text-center border-r border-slate-200">
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedOfficialForLetter(m)}
-                                      className="bg-[#193568] hover:bg-[#11254a] text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <FileText className="w-3.5 h-3.5" />
-                                      प्रमाणपत्र पहा
-                                    </button>
-                                  </td>
-                                  <td className="py-3 px-4 text-center space-x-1.5 whitespace-nowrap">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenEditModal(m)}
-                                      className="bg-white hover:bg-slate-100 text-[#193568] border border-slate-300 font-semibold p-1.5 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
-                                      title="दुरुस्त करा"
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteMember(m)}
-                                      className="bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-semibold p-1.5 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
-                                      title="वगळा"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
                 </div>
               </div>
             )}
@@ -3052,177 +2905,7 @@ export const AppointmentsTab: React.FC = () => {
         }}
       />
 
-      {/* ========================================================================= */}
-      {/* MODAL: A4 APPOINTMENT LETTER PREVIEW & HIGH-QUALITY PDF */}
-      {/* ========================================================================= */}
-      {selectedOfficialForLetter && (
-        <ModalPortal>
-          <div
-            className="fixed inset-0 z-[9999] w-screen h-[100dvh] overflow-y-auto overscroll-contain bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="bg-white rounded-xl border border-slate-300 shadow-2xl max-w-4xl w-full max-h-[94dvh] flex flex-col overflow-hidden">
-            {/* Modal Controls Bar */}
-            <div className="p-3 sm:p-4 bg-[#193568] text-white flex flex-wrap items-center justify-between gap-3 shrink-0 border-b-2 border-[#efb24b]">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-[#efb24b]" />
-                <h3 className="font-serifDevanagari text-base sm:text-lg font-bold">
-                  अधिकृत नियुक्ती पत्र (A4 पूर्वदृश्य)
-                </h3>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadSingleLetterPdf}
-                  disabled={isGeneratingLetterPdf}
-                  className="bg-[#df6b16] hover:bg-[#c2590d] text-white text-xs font-semibold px-3.5 py-2 rounded-md flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <Download className={`w-3.5 h-3.5 ${isGeneratingLetterPdf ? 'animate-spin' : ''}`} />
-                  {isGeneratingLetterPdf ? 'डाऊनलोड होत आहे...' : 'PDF डाऊनलोड'}
-                </button>
-
-
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedOfficialForLetter(null)}
-                  className="bg-white/10 hover:bg-white/20 text-white border border-white/25 text-xs font-semibold px-3 py-2 rounded-md cursor-pointer transition-colors"
-                >
-                  बंद करा
-                </button>
-              </div>
-            </div>
-
-            {/* Scrollable Letter Preview Area */}
-            <div className="overflow-y-auto p-4 sm:p-8 bg-slate-100 flex justify-center">
-              <div
-                id="printableCertificate"
-                className="bg-white text-slate-900 w-full max-w-[760px] p-6 sm:p-9 shadow-md border border-[#b8860b] relative font-sans leading-relaxed text-sm select-text"
-                style={{ minHeight: '980px' }}
-              >
-                {/* Header Banner */}
-                <div className="border-b-2 border-[#b8860b] pb-3 mb-4 text-center">
-                  <img
-                    src="/heding.jpg"
-                    alt="महासंघ चिन्ह व लेटरपॅड"
-                    className="w-full h-auto max-h-56 object-contain mx-auto mb-1"
-                  />
-                </div>
-
-                {/* Outward No & Date Row */}
-                <div className="flex justify-between items-center text-xs font-bold text-slate-800 border-b border-slate-300 pb-1.5 mb-3">
-                  <div>
-                    नियुक्ती पत्र क्र.: <span className="font-mono text-[#851216] text-sm">
-                      MS/2026/{String(statewideSerialMap.get(selectedOfficialForLetter.id) || 1).padStart(2, '0')}
-                    </span>
-                  </div>
-                  <div>
-                    दिनांक: <span className="font-mono text-slate-900">
-                      {formatDateWithEnglishDigits(new Date())}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Official Title Header */}
-                <div className="text-center my-3">
-                  <span className="inline-block bg-[#851216] text-white text-base sm:text-lg font-bold font-serifDevanagari px-8 py-1 rounded border border-[#b8860b]">
-                    ॥ अधिकृत नियुक्ती पत्र ॥
-                  </span>
-                </div>
-
-                {/* Recipient Block */}
-                <div className="bg-slate-50 border-l-4 border-[#193568] p-3 my-3 text-xs sm:text-sm">
-                  <p className="font-bold text-slate-600">प्रति,</p>
-                  <h2 className="font-serifDevanagari text-xl font-bold text-[#193568] mt-0.5">
-                    मा. {selectedOfficialForLetter.salutation} {selectedOfficialForLetter.firstName}{' '}
-                    {selectedOfficialForLetter.middleName ? selectedOfficialForLetter.middleName + ' ' : ''}
-                    {selectedOfficialForLetter.lastName}
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    ({normalizeOfficialCadre(selectedOfficialForLetter.currentCadre, 'केंद्रप्रमुख')}
-                    {selectedOfficialForLetter.workingPlace ? `, ${selectedOfficialForLetter.workingPlace}` : ''},
-                    जिल्हा - {selectedOfficialForLetter.district})
-                  </p>
-                </div>
-
-                {/* Subject */}
-                <div className="font-bold text-xs sm:text-sm text-slate-900 mb-3">
-                  {getAppointmentCommitteeInfo(selectedOfficialForLetter.appointedPost, selectedOfficialForLetter.taluka).subjectText}
-                </div>
-
-                {/* Body Paragraphs */}
-                <div className="space-y-2.5 text-xs sm:text-[13px] text-justify text-slate-900 leading-relaxed">
-                  <p className="font-bold text-slate-900">सस्नेह नमस्कार,</p>
-                  <p className="indent-5">
-                    महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ हा राज्यातील शिक्षण क्षेत्राच्या रुपांतरणासाठी झटणाऱ्या केंद्रप्रमुख व विस्तार अधिकारी संघटनांच्या हक्कासाठी, व्यावसायिक स्वाभिमानासाठी आणि गुणवत्तापूर्ण शिक्षणासाठी कटिबद्ध असलेली अग्रगण्य संघटना आहे. महासंघाच्या सर्व सदस्यांच्या उत्स्फूर्त प्रतिसादानुसार आणि जिल्हा सभेत निवड प्रक्रियेत लोकशाहीच्या मूल्यांचा आदर करत सर्वानुमते हा निर्णय घेण्यात आला आहे.
-                  </p>
-                  <p className="indent-5">
-                    आपला प्रदीर्घ आणि निष्कलंक सेवाप्रवास, शाळा-शिक्षणाविषयी असलेली तळमळ, उत्कृष्ट प्रशासकीय समन्वय आणि संघटनकौशल्यावरील आपली अढळ निष्ठा आम्ही अत्यंत जवळून अनुभवली आहे. सहकाऱ्यांच्या अडीअडचणीत धावून जाण्याची आपली वृत्ती आणि नेतृत्वगुणांची सार्थ दखल घेत, सर्व सदस्यांच्या बहुमताने व राज्य कार्यकारिणीच्या निर्णयानुसार आपणास—
-                  </p>
-                </div>
-
-                {/* Appointment Callout Box */}
-                <div className="my-5 p-3.5 rounded-md border border-[#b8860b] bg-[#fffdf7] text-center">
-                  <p className="text-xs sm:text-sm text-slate-700 font-semibold">
-                    महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या{' '}
-                    <strong className="text-slate-950 text-base">
-                      {getAppointmentCommitteeInfo(selectedOfficialForLetter.appointedPost, selectedOfficialForLetter.taluka).subjectCommitteeText}
-                    </strong>{' '}
-                    आपली निवड
-                  </p>
-
-                  <div className="my-2 inline-block font-serifDevanagari text-xl sm:text-2xl font-bold text-[#851216] tracking-wide">
-                    « {formatAppointedPostWithTaluka(selectedOfficialForLetter.appointedPost, selectedOfficialForLetter.taluka)} »
-                  </div>
-
-                  <p className="text-xs sm:text-sm font-bold text-[#851216]">
-                    या अत्यंत सन्मानाच्या व जबाबदारीच्या पदावर गौरवपूर्ण नियुक्ती करण्यात येत आहे.
-                  </p>
-                </div>
-
-                {/* Concluding Blessing */}
-                <div className="text-xs sm:text-[13px] text-justify text-slate-900 leading-relaxed mb-6">
-                  <p className="indent-5">
-                    हे पद केवळ सन्मानाचे प्रतीक नसून महासंघाच्या पवित्र विचारांचे धोरण आहे. केंद्रप्रमुख व विस्तार अधिकारी संवर्गाचे न्याय प्रश्न सोडवणे, आत्मसन्मान जपणे आणि सर्व सहकाऱ्यांच्या पाठीशी खंबीरपणे उभे राहणे हीच आपली मुख्य जबाबदारी आहे. सर्व सदस्यांनी आपल्यावर दाखवलेला हा विश्वास आणि आपल्या दूरदर्शी नेतृत्वाखाली संघटनेची पताका निश्चितच अभिमानाने गगनभरारी घेईल, हा ठाम विश्वास आहे. या मानाच्या नियुक्तीबद्दल आपले मनःपूर्वक अभिनंदन व भावी वाटचालीस हार्दिक शुभेच्छा!
-                  </p>
-                </div>
-
-                {/* Dual Signature Row */}
-                <div className="pt-6 border-t border-slate-200 grid grid-cols-2 gap-6 text-center text-xs">
-                  <div className="flex flex-col justify-end items-center">
-                    <div className="h-12"></div>
-                    <strong className="font-bold text-slate-900 block font-serifDevanagari text-sm">
-                      ( श्री. विजय सावंत )
-                    </strong>
-                    <span className="text-[11px] text-slate-600 font-medium">
-                      राज्य सरचिटणीस<br />महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col justify-end items-center">
-                    <div className="h-12 flex items-center justify-center">
-                      <img
-                        src="/sign.jpg"
-                        alt="राज्याध्यक्ष स्वाक्षरी"
-                        className="h-12 object-contain"
-                      />
-                    </div>
-                    <strong className="font-bold text-[#851216] block font-serifDevanagari text-sm">
-                      ( श्री. राजेंद्र शिवाजी खैरनार )
-                    </strong>
-                    <span className="text-[11px] text-slate-600 font-medium">
-                      संस्थापक राज्याध्यक्ष<br />महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          </div>
-        </ModalPortal>
-      )}
 
       {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT OFFICIAL */}

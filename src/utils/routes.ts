@@ -150,6 +150,13 @@ export const APP_ROUTES: RouteMeta[] = [
     noIndex: true,
     aliases: ['/kendra-update', '/center_update'],
   },
+  {
+    tabId: 'appointment_letter',
+    path: '/appointment-letter',
+    title: `अधिकृत नियुक्तीपत्र — ${BASE_TITLE}`,
+    noIndex: true,
+    aliases: ['/appointment_letter'],
+  },
 ];
 
 const ROUTE_BY_TAB = new Map<string, RouteMeta>();
@@ -205,7 +212,7 @@ export function resolveTabFromLocation(
   return 'home';
 }
 
-const RELOAD_EXEMPT_TABS = new Set<string>(['admin', 'center_update', 'founder_profile']);
+const RELOAD_EXEMPT_TABS = new Set<string>(['admin', 'center_update', 'founder_profile', 'appointment_letter']);
 
 export function isPageReloadNavigation(): boolean {
   if (typeof window === 'undefined' || typeof performance === 'undefined') {

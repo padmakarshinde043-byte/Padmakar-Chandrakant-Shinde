@@ -115,10 +115,21 @@ import {
   SUPER_ADMIN_PASSWORD,
   MASTER_DEV_ADMIN_PASSWORD,
   DEFAULT_DISTRICT_PASSWORD,
+  formatAppointedPostWithTaluka,
 } from './src/data/rkMaharashtraData';
+import {
+  APPOINTMENT_LETTER_TEMPLATE_SETTING_KEY,
+  APPOINTMENT_LETTER_EMAIL_OVERRIDES_KEY,
+  APPOINTMENT_LETTER_EMAIL_LOGS_KEY,
+  AppointmentLetterTemplateConfig,
+  DEFAULT_APPOINTMENT_LETTER_TEMPLATE,
+  sanitizeAppointmentLetterTemplate,
+  formatOfficialFullName,
+} from './src/utils/appointmentLetterTemplate';
 import {
   hashPassword,
   verifyPassword,
+  getSessionSecret,
   signSessionToken,
   extractRequestSession,
   setSessionCookie,
@@ -531,6 +542,7 @@ async function sendMembershipEmail(params: {
   subject: string;
   html: string;
   text?: string;
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
 }): Promise<{ sent: boolean; reason?: string }> {
   const emailCfg = loadEmailConfig();
   if (!emailCfg.enabled) {
@@ -563,9 +575,9 @@ async function sendMembershipEmail(params: {
       tls: {
         rejectUnauthorized: false,
       },
-      connectionTimeout: 10000,
-      greetingTimeout: 8000,
-      socketTimeout: 12000,
+      connectionTimeout: 12000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
     });
 
     try {
@@ -576,6 +588,7 @@ async function sendMembershipEmail(params: {
         subject: params.subject,
         text: plainText,
         html: params.html,
+        attachments: params.attachments,
       });
       return { sent: true };
     } catch (err: any) {
@@ -3689,6 +3702,615 @@ app.delete('/api/db/rk/officials/:id', requireOfficialEditor, async (req, res) =
     res.json({ status: 'success' });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+// =========================================================================
+// Unified Appointment Letter Studio & District Email Dispatch APIs
+// =========================================================================
+let mockAppointmentLetterTemplate: AppointmentLetterTemplateConfig = {
+  ...DEFAULT_APPOINTMENT_LETTER_TEMPLATE,
+};
+let mockAppointmentEmailOverrides: Record<
+  string,
+  { email: string; updatedAt: string; updatedBy?: string }
+> = {};
+let mockAppointmentEmailLogs: Record<
+  string,
+  {
+    sentAt: string;
+    email: string;
+    sendCount: number;
+    lastStatus: 'sent' | 'failed';
+    lastReason?: string;
+    lastError?: string;
+    serialNo?: number;
+    portalUrl?: string;
+    history?: Array<{
+      sentAt: string;
+      email: string;
+      status: 'sent' | 'failed';
+      reason?: string;
+      error?: string;
+    }>;
+  }
+> = {};
+
+function normalizePhoneLast10(raw: unknown): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function normalizeNameLookupKey(raw: unknown): string {
+  return String(raw || '')
+    .replace(/^(श्री\.|सौ\.|श्रीमती|कु\.|डॉ\.|प्रा\.|मा\.)\s*/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeDistrictCanonical(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  if (trimmed === 'अहमदनगर') return 'अहिल्यानगर';
+  if (trimmed === 'औरंगाबाद') return 'छत्रपती संभाजीनगर';
+  if (trimmed === 'उस्मानाबाद') return 'धाराशिव';
+  return trimmed;
+}
+
+function createAppointmentPortalToken(officialId: string): string {
+  const cleanId = String(officialId || '').trim();
+  const payloadB64 = Buffer.from(JSON.stringify({ id: cleanId, v: 1 }), 'utf-8')
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  const sig = crypto
+    .createHmac('sha256', `${getSessionSecret()}:appointment-letter-portal-v1`)
+    .update(payloadB64)
+    .digest('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifyAppointmentPortalToken(token: string): string | null {
+  const clean = String(token || '').trim();
+  const parts = clean.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, providedSig] = parts;
+  if (!payloadB64 || !providedSig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', `${getSessionSecret()}:appointment-letter-portal-v1`)
+    .update(payloadB64)
+    .digest('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+
+  const bufA = Buffer.from(providedSig, 'utf-8');
+  const bufB = Buffer.from(expectedSig, 'utf-8');
+  if (bufA.length !== bufB.length) return null;
+  if (!crypto.timingSafeEqual(bufA, bufB)) return null;
+
+  try {
+    const padded = payloadB64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((payloadB64.length + 3) % 4);
+    const parsed = JSON.parse(Buffer.from(padded, 'base64').toString('utf-8'));
+    if (parsed && typeof parsed.id === 'string' && parsed.id.trim()) {
+      return parsed.id.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadAppointmentLetterTemplateUnified(): Promise<AppointmentLetterTemplateConfig> {
+  if (isMysqlActive()) {
+    const saved = await mysqlGetSystemSetting<Partial<AppointmentLetterTemplateConfig>>(
+      APPOINTMENT_LETTER_TEMPLATE_SETTING_KEY
+    );
+    return sanitizeAppointmentLetterTemplate(saved || DEFAULT_APPOINTMENT_LETTER_TEMPLATE);
+  }
+  return sanitizeAppointmentLetterTemplate(mockAppointmentLetterTemplate);
+}
+
+async function saveAppointmentLetterTemplateUnified(
+  template: AppointmentLetterTemplateConfig
+): Promise<AppointmentLetterTemplateConfig> {
+  const clean = sanitizeAppointmentLetterTemplate(template);
+  if (isMysqlActive()) {
+    await mysqlSaveSystemSetting(APPOINTMENT_LETTER_TEMPLATE_SETTING_KEY, clean);
+  } else {
+    mockAppointmentLetterTemplate = clean;
+  }
+  return clean;
+}
+
+async function loadAppointmentEmailOverridesUnified(): Promise<
+  Record<string, { email: string; updatedAt: string; updatedBy?: string }>
+> {
+  if (isMysqlActive()) {
+    const saved = await mysqlGetSystemSetting<
+      Record<string, { email: string; updatedAt: string; updatedBy?: string }>
+    >(APPOINTMENT_LETTER_EMAIL_OVERRIDES_KEY);
+    return saved && typeof saved === 'object' ? saved : {};
+  }
+  return { ...mockAppointmentEmailOverrides };
+}
+
+async function saveAppointmentEmailOverridesUnified(
+  overrides: Record<string, { email: string; updatedAt: string; updatedBy?: string }>
+): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlSaveSystemSetting(APPOINTMENT_LETTER_EMAIL_OVERRIDES_KEY, overrides);
+  } else {
+    mockAppointmentEmailOverrides = { ...overrides };
+  }
+}
+
+async function loadAppointmentEmailLogsUnified(): Promise<typeof mockAppointmentEmailLogs> {
+  if (isMysqlActive()) {
+    const saved = await mysqlGetSystemSetting<typeof mockAppointmentEmailLogs>(
+      APPOINTMENT_LETTER_EMAIL_LOGS_KEY
+    );
+    return saved && typeof saved === 'object' ? saved : {};
+  }
+  return { ...mockAppointmentEmailLogs };
+}
+
+async function saveAppointmentEmailLogsUnified(
+  logs: typeof mockAppointmentEmailLogs
+): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlSaveSystemSetting(APPOINTMENT_LETTER_EMAIL_LOGS_KEY, logs);
+  } else {
+    mockAppointmentEmailLogs = { ...logs };
+  }
+}
+
+function buildStatewideSerialMap(officials: Record<string, any>[]): Map<string, number> {
+  const ordered = [...officials].sort((a, b) => {
+    const tA = new Date(a.appointedDate || a.updatedAt || 0).getTime() || 0;
+    const tB = new Date(b.appointedDate || b.updatedAt || 0).getTime() || 0;
+    if (tA !== tB) return tA - tB;
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  });
+  const map = new Map<string, number>();
+  ordered.forEach((o, idx) => {
+    map.set(String(o.id), idx + 1);
+  });
+  return map;
+}
+
+function resolvePublicBaseOrigin(req: express.Request): string {
+  const envOrigin = String(process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (envOrigin && /^https?:\/\//i.test(envOrigin)) return envOrigin;
+  const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || 'mahasangh.in')
+    .split(',')[0]
+    .trim();
+  if (!hostHeader || /localhost|127\.0\.0\.1/i.test(hostHeader)) {
+    return `${protoHeader || 'http'}://${hostHeader || 'localhost:3000'}`;
+  }
+  return `${protoHeader || 'https'}://${hostHeader}`;
+}
+
+app.get('/api/appointment-letter/template', async (req, res) => {
+  try {
+    const template = await loadAppointmentLetterTemplateUnified();
+    sendFreshJson(req, res, { status: 'success', template });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'टेम्पलेट लोड करताना त्रुटी आली.' });
+  }
+});
+
+app.post('/api/appointment-letter/template', requireSuperAdmin, async (req, res) => {
+  try {
+    const saved = await saveAppointmentLetterTemplateUnified(req.body || {});
+    res.json({ status: 'success', template: saved });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'टेम्पलेट जतन करताना त्रुटी आली.' });
+  }
+});
+
+app.get('/api/appointment-letter/dispatch-list', requireSuperAdmin, async (req, res) => {
+  try {
+    const officials = isMysqlActive() ? await mysqlListOfficials() : [...mockOfficials];
+    const applications = isMysqlActive()
+      ? await mysqlListApplicationsAdminLite(false).catch(() => [])
+      : [];
+    const [overrides, logs] = await Promise.all([
+      loadAppointmentEmailOverridesUnified(),
+      loadAppointmentEmailLogsUnified(),
+    ]);
+
+    const serialMap = buildStatewideSerialMap(officials);
+
+    // Index member registration emails by 10-digit mobile and by normalized name+district
+    const emailByMobile = new Map<string, string>();
+    const emailByNameDistrict = new Map<string, string>();
+
+    for (const appRow of applications) {
+      const candidateEmail = String((appRow as any).email || '').trim();
+      if (!isRealMemberEmail(candidateEmail)) continue;
+
+      const phone10 = normalizePhoneLast10((appRow as any).phone || (appRow as any).mobile);
+      if (phone10.length === 10 && !emailByMobile.has(phone10)) {
+        emailByMobile.set(phone10, candidateEmail);
+      }
+
+      const normName = normalizeNameLookupKey((appRow as any).fullName);
+      const normDist = normalizeDistrictCanonical((appRow as any).district);
+      if (normName && normDist) {
+        const key = `${normDist}::${normName}`;
+        if (!emailByNameDistrict.has(key)) {
+          emailByNameDistrict.set(key, candidateEmail);
+        }
+      }
+    }
+
+    const districtCountsMap = new Map<
+      string,
+      { district: string; total: number; withEmail: number; sentCount: number; pendingCount: number }
+    >();
+
+    const items = officials.map((o) => {
+      const id = String(o.id || '');
+      const canonicalDistrict = normalizeDistrictCanonical(o.district || 'इतर');
+      const mobile10 = normalizePhoneLast10(o.mobile);
+      const fullName = formatOfficialFullName(o as any);
+      const normName = normalizeNameLookupKey(fullName);
+
+      const overrideEntry = overrides[id];
+      let resolvedEmail = '';
+      let emailSource: 'override' | 'member_mobile' | 'member_name' | 'missing' = 'missing';
+
+      if (overrideEntry && isRealMemberEmail(overrideEntry.email)) {
+        resolvedEmail = overrideEntry.email.trim();
+        emailSource = 'override';
+      } else if (mobile10.length === 10 && emailByMobile.has(mobile10)) {
+        resolvedEmail = emailByMobile.get(mobile10)!;
+        emailSource = 'member_mobile';
+      } else if (normName && canonicalDistrict && emailByNameDistrict.has(`${canonicalDistrict}::${normName}`)) {
+        resolvedEmail = emailByNameDistrict.get(`${canonicalDistrict}::${normName}`)!;
+        emailSource = 'member_name';
+      }
+
+      const logEntry = logs[id] || null;
+      const isSent = Boolean(logEntry && logEntry.lastStatus === 'sent' && logEntry.sendCount > 0);
+      const serialNo = serialMap.get(id) || 1;
+      const portalToken = createAppointmentPortalToken(id);
+
+      const distStat = districtCountsMap.get(canonicalDistrict) || {
+        district: canonicalDistrict,
+        total: 0,
+        withEmail: 0,
+        sentCount: 0,
+        pendingCount: 0,
+      };
+      distStat.total += 1;
+      if (resolvedEmail) distStat.withEmail += 1;
+      if (isSent) distStat.sentCount += 1;
+      else distStat.pendingCount += 1;
+      districtCountsMap.set(canonicalDistrict, distStat);
+
+      return {
+        ...o,
+        district: canonicalDistrict,
+        serialNo,
+        resolvedEmail,
+        emailSource,
+        dispatchLog: logEntry,
+        portalToken,
+      };
+    });
+
+    const districts = Array.from(districtCountsMap.values()).sort((a, b) =>
+      a.district.localeCompare(b.district, 'mr')
+    );
+
+    const summary = {
+      totalOfficials: items.length,
+      totalDistricts: districts.length,
+      withEmail: items.filter((i) => Boolean(i.resolvedEmail)).length,
+      missingEmail: items.filter((i) => !i.resolvedEmail).length,
+      sentCount: items.filter((i) => i.dispatchLog?.lastStatus === 'sent').length,
+    };
+
+    sendFreshJson(req, res, { status: 'success', items, districts, summary });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'पदाधिकारी वितरण यादी लोड करताना त्रुटी आली.' });
+  }
+});
+
+app.post('/api/appointment-letter/update-email', requireSuperAdmin, async (req, res) => {
+  try {
+    const session = (req as express.Request & { authSession?: SessionPayload }).authSession;
+    const officialId = String(req.body?.officialId || '').trim();
+    const rawEmail = String(req.body?.email || '').trim();
+
+    if (!officialId || officialId.length > 128) {
+      return res.status(400).json({ status: 'error', message: 'अवैध पदाधिकारी क्रमांक (ID).' });
+    }
+    if (rawEmail && (rawEmail.length > 254 || !isRealMemberEmail(rawEmail))) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध ईमेल पत्ता प्रविष्ट करा.' });
+    }
+
+    const overrides = await loadAppointmentEmailOverridesUnified();
+    if (!rawEmail) {
+      delete overrides[officialId];
+    } else {
+      overrides[officialId] = {
+        email: rawEmail,
+        updatedAt: new Date().toISOString(),
+        updatedBy: session?.email || 'super_admin',
+      };
+    }
+    await saveAppointmentEmailOverridesUnified(overrides);
+
+    res.json({
+      status: 'success',
+      officialId,
+      email: rawEmail,
+      emailSource: rawEmail ? 'override' : 'missing',
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'ईमेल अद्ययावत करताना त्रुटी आली.' });
+  }
+});
+
+app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, res) => {
+  try {
+    const officialId = String(req.body?.officialId || '').trim();
+    const recipientEmail = String(req.body?.recipientEmail || '').trim();
+    const customSubject = String(req.body?.subject || '').trim().slice(0, 240);
+    const customMessage = String(req.body?.customMessage || '').trim().slice(0, 3000);
+    const resendReason = String(req.body?.resendReason || '').trim().slice(0, 300);
+    const pdfBase64 = String(req.body?.pdfBase64 || '').trim();
+    const rawFileName = String(req.body?.pdfFileName || '').trim();
+
+    if (!officialId || officialId.length > 128) {
+      return res.status(400).json({ status: 'error', message: 'पदाधिकारी आयडी आवश्यक आहे.' });
+    }
+    if (!isRealMemberEmail(recipientEmail)) {
+      return res.status(400).json({ status: 'error', message: 'प्राप्तकर्त्याचा ईमेल पत्ता वैध नाही.' });
+    }
+    if (!pdfBase64 || pdfBase64.length > 5_200_000) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'PDF संलग्नक आवश्यक आहे आणि त्याचा आकार 3.5 MB पेक्षा कमी असावा.',
+      });
+    }
+
+    const pdfBuffer = Buffer.from(pdfBase64, 'base64');
+    if (pdfBuffer.length < 100 || pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      return res.status(400).json({ status: 'error', message: 'अवैध PDF फाईल फॉरमॅट.' });
+    }
+
+    const officials = isMysqlActive() ? await mysqlListOfficials() : [...mockOfficials];
+    const official = officials.find((o) => String(o.id) === officialId);
+    if (!official) {
+      return res.status(404).json({ status: 'error', message: 'संबंधित पदाधिकारी डेटाबेसमध्ये आढळला नाही.' });
+    }
+
+    const serialMap = buildStatewideSerialMap(officials);
+    const serialNo = serialMap.get(officialId) || 1;
+    const serialPadded = String(serialNo).padStart(2, '0');
+    const fullName = formatOfficialFullName(official as any);
+    const displayPost = formatAppointedPostWithTaluka(official.appointedPost, official.taluka);
+    const districtName = normalizeDistrictCanonical(official.district || '');
+
+    const portalToken = createAppointmentPortalToken(officialId);
+    const publicOrigin = resolvePublicBaseOrigin(req);
+    const portalUrl = `${publicOrigin}/appointment-letter?token=${encodeURIComponent(portalToken)}`;
+
+    const safeFileName = (
+      rawFileName.replace(/[^a-zA-Z0-9._\-\u0900-\u097F]/g, '_') ||
+      `Appointment_Letter_MS_2026_${serialPadded}.pdf`
+    ).endsWith('.pdf')
+      ? rawFileName.replace(/[^a-zA-Z0-9._\-\u0900-\u097F]/g, '_')
+      : `Appointment_Letter_MS_2026_${serialPadded}.pdf`;
+
+    const subject =
+      customSubject ||
+      `अधिकृत नियुक्ती पत्र (MS/2026/${serialPadded}) — ${fullName} | महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ`;
+
+    const formattedCustomHtml = customMessage
+      ? `<div style="margin: 16px 0; padding: 14px 16px; background: #fffdf7; border: 1px solid #e7d5a8; border-radius: 6px; font-size: 14px; line-height: 1.75; color: #1e293b; white-space: pre-line;">${escapeEmailHtml(
+          customMessage
+        )}</div>`
+      : '';
+
+    const html = `
+      <div style="font-family: 'Noto Sans Devanagari', Arial, sans-serif; max-width: 640px; margin: 0 auto; background: #f8fafc; padding: 20px;">
+        <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden;">
+          <div style="background: #193568; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #b8860b; text-align: center;">
+            <div style="font-size: 12px; letter-spacing: 0.5px; color: #fde68a; font-weight: 700;">महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ</div>
+            <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700; color: #ffffff;">॥ अधिकृत नियुक्ती पत्र ॥</h1>
+          </div>
+
+          <div style="padding: 24px; color: #0f172a; font-size: 14px; line-height: 1.75;">
+            <p style="margin: 0 0 12px 0; font-weight: 700; color: #193568; font-size: 16px;">
+              मा. ${escapeEmailHtml(fullName)}, हार्दिक अभिनंदन!
+            </p>
+            <p style="margin: 0 0 14px 0;">
+              महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या वतीने आपली अधिकृत नियुक्ती करण्यात आली आहे. आपले स्वाक्षरीयुक्त A4 नियुक्तीपत्र या ईमेलसोबत <strong>PDF स्वरूपात संलग्न (Attach)</strong> करण्यात आले आहे.
+            </p>
+
+            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #193568; border-radius: 6px; padding: 14px 16px; margin: 16px 0;">
+              <div style="margin-bottom: 6px;"><strong>नियुक्ती पत्र क्र.:</strong> MS/2026/${escapeEmailHtml(serialPadded)}</div>
+              <div style="margin-bottom: 6px;"><strong>नियुक्त पद:</strong> <span style="color: #851216; font-weight: 700;">${escapeEmailHtml(displayPost)}</span></div>
+              <div style="margin-bottom: 0;"><strong>जिल्हा:</strong> ${escapeEmailHtml(districtName)}</div>
+            </div>
+
+            ${formattedCustomHtml}
+
+            <div style="text-align: center; margin: 22px 0;">
+              <a href="${escapeEmailHtml(portalUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #193568; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 6px; border: 1px solid #b8860b;">
+                पोर्टलवरून नियुक्तीपत्र पहा व डाऊनलोड करा
+              </a>
+              <div style="margin-top: 8px; font-size: 12px; color: #64748b;">
+                वरील बटण न उघडल्यास ही लिंक ब्राउझरमध्ये उघडा:<br />
+                <a href="${escapeEmailHtml(portalUrl)}" style="color: #193568; word-break: break-all;">${escapeEmailHtml(portalUrl)}</a>
+              </div>
+            </div>
+
+            <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #334155;">
+              आपणास भावी संघटनात्मक वाटचालीस मनःपूर्वक शुभेच्छा!<br />
+              <strong style="color: #851216;">श्री. राजेंद्र शिवाजी खैरनार</strong><br />
+              संस्थापक राज्याध्यक्ष, महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const plainText = [
+      `महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ — अधिकृत नियुक्ती पत्र`,
+      `मा. ${fullName}, हार्दिक अभिनंदन!`,
+      `नियुक्ती पत्र क्र.: MS/2026/${serialPadded}`,
+      `पद: ${displayPost} (${districtName})`,
+      customMessage || '',
+      `पोर्टलवरून नियुक्तीपत्र पहा व डाऊनलोड करा: ${portalUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const logs = await loadAppointmentEmailLogsUnified();
+    const existingLog = logs[officialId];
+    const nowIso = new Date().toISOString();
+
+    try {
+      const sendRes = await sendMembershipEmail({
+        to: recipientEmail,
+        subject,
+        html,
+        text: plainText,
+        attachments: [
+          {
+            filename: safeFileName,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+          },
+        ],
+      });
+
+      if (!sendRes.sent) {
+        const failReason = sendRes.reason || 'SMTP सेटिंग्ज सक्रिय नाहीत.';
+        const updatedFail = {
+          sentAt: existingLog?.sentAt || nowIso,
+          email: recipientEmail,
+          sendCount: existingLog?.sendCount || 0,
+          lastStatus: 'failed' as const,
+          lastReason: resendReason || existingLog?.lastReason,
+          lastError: failReason,
+          serialNo,
+          portalUrl,
+          history: [
+            ...(existingLog?.history || []).slice(-9),
+            { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: resendReason || undefined, error: failReason },
+          ],
+        };
+        logs[officialId] = updatedFail;
+        await saveAppointmentEmailLogsUnified(logs);
+        return res.status(503).json({ status: 'error', message: failReason, log: updatedFail });
+      }
+
+      const updatedSuccess = {
+        sentAt: nowIso,
+        email: recipientEmail,
+        sendCount: (existingLog?.sendCount || 0) + 1,
+        lastStatus: 'sent' as const,
+        lastReason: resendReason || existingLog?.lastReason,
+        lastError: undefined,
+        serialNo,
+        portalUrl,
+        history: [
+          ...(existingLog?.history || []).slice(-9),
+          { sentAt: nowIso, email: recipientEmail, status: 'sent' as const, reason: resendReason || undefined },
+        ],
+      };
+      logs[officialId] = updatedSuccess;
+      await saveAppointmentEmailLogsUnified(logs);
+
+      res.json({
+        status: 'success',
+        log: updatedSuccess,
+        portalUrl,
+      });
+    } catch (smtpErr: any) {
+      const errMsg = smtpErr?.message || 'SMTP ईमेल प्रेषण अयशस्वी झाले.';
+      const updatedFail = {
+        sentAt: existingLog?.sentAt || nowIso,
+        email: recipientEmail,
+        sendCount: existingLog?.sendCount || 0,
+        lastStatus: 'failed' as const,
+        lastReason: resendReason || existingLog?.lastReason,
+        lastError: errMsg,
+        serialNo,
+        portalUrl,
+        history: [
+          ...(existingLog?.history || []).slice(-9),
+          { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: resendReason || undefined, error: errMsg },
+        ],
+      };
+      logs[officialId] = updatedFail;
+      await saveAppointmentEmailLogsUnified(logs);
+      res.status(502).json({ status: 'error', message: errMsg, log: updatedFail });
+    }
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'ईमेल पाठवताना सर्व्हर त्रुटी आली.' });
+  }
+});
+
+app.get('/api/appointment-letter/public', async (req, res) => {
+  try {
+    const token = String(req.query.token || '').trim();
+    const officialId = verifyAppointmentPortalToken(token);
+    if (!officialId) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'ही नियुक्तीपत्र लिंक अवैध किंवा कालबाह्य आहे.',
+      });
+    }
+
+    const officials = isMysqlActive() ? await mysqlListOfficials() : [...mockOfficials];
+    const official = officials.find((o) => String(o.id) === officialId);
+    if (!official) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'संबंधित पदाधिकाऱ्याची नोंद आढळली नाही.',
+      });
+    }
+
+    const serialMap = buildStatewideSerialMap(officials);
+    const serialNo = serialMap.get(officialId) || 1;
+    const template = await loadAppointmentLetterTemplateUnified();
+
+    // Return only the non-sensitive fields required to render the official appointment letter
+    sendFreshJson(req, res, {
+      status: 'success',
+      serialNo,
+      template,
+      official: {
+        id: official.id,
+        salutation: official.salutation || 'श्री.',
+        firstName: official.firstName || '',
+        middleName: official.middleName || '',
+        lastName: official.lastName || '',
+        district: normalizeDistrictCanonical(official.district || ''),
+        taluka: official.taluka || '',
+        currentCadre: official.currentCadre || 'केंद्रप्रमुख',
+        workingPlace: official.workingPlace || '',
+        appointedPost: official.appointedPost || '',
+        appointedDate: official.appointedDate || '',
+        updatedAt: official.updatedAt || '',
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'नियुक्तीपत्र लोड करताना त्रुटी आली.' });
   }
 });
 

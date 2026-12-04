@@ -19,6 +19,7 @@ const loadAppointmentsTab = () => import('./components/AppointmentsTab');
 const loadPrivacyPolicyTab = () => import('./components/PrivacyPolicyTab');
 const loadCenterUpdatePage = () => import('./components/CenterUpdatePage');
 const loadFounderProfileTab = () => import('./components/FounderProfileTab');
+const loadPublicAppointmentLetterPage = () => import('./components/PublicAppointmentLetterPage');
 
 const AboutTab = lazy(() => loadAboutTab().then((m) => ({ default: m.AboutTab })));
 const LeadershipTab = lazy(() => loadLeadershipTab().then((m) => ({ default: m.LeadershipTab })));
@@ -32,6 +33,9 @@ const AppointmentsTab = lazy(() => loadAppointmentsTab().then((m) => ({ default:
 const PrivacyPolicyTab = lazy(() => loadPrivacyPolicyTab().then((m) => ({ default: m.PrivacyPolicyTab })));
 const CenterUpdatePage = lazy(() => loadCenterUpdatePage().then((m) => ({ default: m.CenterUpdatePage })));
 const FounderProfileTab = lazy(() => loadFounderProfileTab().then((m) => ({ default: m.FounderProfileTab })));
+const PublicAppointmentLetterPage = lazy(() =>
+  loadPublicAppointmentLetterPage().then((m) => ({ default: m.PublicAppointmentLetterPage }))
+);
 
 const prefetchTabChunk = (tabId: string) => {
   switch (tabId) {
@@ -727,6 +731,14 @@ export function App() {
     return (
       <Suspense fallback={<TabLoadingFallback />}>
         <CenterUpdatePage onGoHome={handleExitAdmin} />
+      </Suspense>
+    );
+  }
+
+  if (currentTab === 'appointment_letter') {
+    return (
+      <Suspense fallback={<TabLoadingFallback />}>
+        <PublicAppointmentLetterPage onGoHome={handleExitAdmin} />
       </Suspense>
     );
   }
