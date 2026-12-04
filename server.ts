@@ -3931,22 +3931,39 @@ app.get('/api/appointment-letter/dispatch-list', requireSuperAdmin, async (req, 
     // Index member registration emails by 10-digit mobile and by normalized name+district
     const emailByMobile = new Map<string, string>();
     const emailByNameDistrict = new Map<string, string>();
+    const invalidEmailByMobile = new Map<string, string>();
+    const invalidEmailByNameDistrict = new Map<string, string>();
+
+    const isInternalPlaceholderEmail = (val: string) =>
+      !val || /@(?:noemail|example|placeholder|invalid|mahasangh\.local)\b/i.test(val);
 
     for (const appRow of applications) {
       const candidateEmail = String((appRow as any).email || '').trim();
-      if (!isRealMemberEmail(candidateEmail)) continue;
+      if (!candidateEmail) continue;
 
       const phone10 = normalizePhoneLast10((appRow as any).phone || (appRow as any).mobile);
-      if (phone10.length === 10 && !emailByMobile.has(phone10)) {
-        emailByMobile.set(phone10, candidateEmail);
-      }
-
       const normName = normalizeNameLookupKey((appRow as any).fullName);
       const normDist = normalizeDistrictCanonical((appRow as any).district);
-      if (normName && normDist) {
-        const key = `${normDist}::${normName}`;
-        if (!emailByNameDistrict.has(key)) {
-          emailByNameDistrict.set(key, candidateEmail);
+
+      if (isRealMemberEmail(candidateEmail)) {
+        if (phone10.length === 10 && !emailByMobile.has(phone10)) {
+          emailByMobile.set(phone10, candidateEmail);
+        }
+        if (normName && normDist) {
+          const key = `${normDist}::${normName}`;
+          if (!emailByNameDistrict.has(key)) {
+            emailByNameDistrict.set(key, candidateEmail);
+          }
+        }
+      } else if (!isInternalPlaceholderEmail(candidateEmail)) {
+        if (phone10.length === 10 && !invalidEmailByMobile.has(phone10)) {
+          invalidEmailByMobile.set(phone10, candidateEmail);
+        }
+        if (normName && normDist) {
+          const key = `${normDist}::${normName}`;
+          if (!invalidEmailByNameDistrict.has(key)) {
+            invalidEmailByNameDistrict.set(key, candidateEmail);
+          }
         }
       }
     }
@@ -3964,7 +3981,9 @@ app.get('/api/appointment-letter/dispatch-list', requireSuperAdmin, async (req, 
       const normName = normalizeNameLookupKey(fullName);
 
       const overrideEntry = overrides[id];
+      const directOfficialEmail = String((o as any).email || '').trim();
       let resolvedEmail = '';
+      let rawInvalidEmail = '';
       let emailSource: 'override' | 'member_mobile' | 'member_name' | 'missing' = 'missing';
 
       if (overrideEntry && isRealMemberEmail(overrideEntry.email)) {
@@ -3976,6 +3995,24 @@ app.get('/api/appointment-letter/dispatch-list', requireSuperAdmin, async (req, 
       } else if (normName && canonicalDistrict && emailByNameDistrict.has(`${canonicalDistrict}::${normName}`)) {
         resolvedEmail = emailByNameDistrict.get(`${canonicalDistrict}::${normName}`)!;
         emailSource = 'member_name';
+      } else if (isRealMemberEmail(directOfficialEmail)) {
+        resolvedEmail = directOfficialEmail;
+        emailSource = 'member_mobile';
+      } else {
+        // Capture malformed email if present so super admin can see & correct typos directly
+        if (overrideEntry?.email && !isInternalPlaceholderEmail(overrideEntry.email)) {
+          rawInvalidEmail = overrideEntry.email.trim();
+        } else if (mobile10.length === 10 && invalidEmailByMobile.has(mobile10)) {
+          rawInvalidEmail = invalidEmailByMobile.get(mobile10)!;
+        } else if (
+          normName &&
+          canonicalDistrict &&
+          invalidEmailByNameDistrict.has(`${canonicalDistrict}::${normName}`)
+        ) {
+          rawInvalidEmail = invalidEmailByNameDistrict.get(`${canonicalDistrict}::${normName}`)!;
+        } else if (directOfficialEmail && !isInternalPlaceholderEmail(directOfficialEmail)) {
+          rawInvalidEmail = directOfficialEmail;
+        }
       }
 
       const logEntry = logs[id] || null;
@@ -4001,6 +4038,7 @@ app.get('/api/appointment-letter/dispatch-list', requireSuperAdmin, async (req, 
         district: canonicalDistrict,
         serialNo,
         resolvedEmail,
+        rawInvalidEmail,
         emailSource,
         dispatchLog: logEntry,
         portalToken,
