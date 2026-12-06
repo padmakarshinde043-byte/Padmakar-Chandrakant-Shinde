@@ -130,6 +130,9 @@ function isValidSafePhotoValue(raw: string): boolean {
   if (/^\/uploads\/[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(trimmed)) {
     return true;
   }
+  if (/^\/api\/media\/file\/[a-zA-Z0-9_-]{8,96}$/.test(trimmed)) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' && parsed.hostname === 'res.cloudinary.com') {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mahasangh-pwa-cache-v31';
+const CACHE_NAME = 'mahasangh-pwa-cache-v32';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -36,8 +36,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Never intercept non-GET requests or backend API routes
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) {
+  // Never intercept non-GET requests or non-media backend API routes
+  const isImmutableMediaRoute =
+    url.pathname.startsWith('/api/media/file/') && !event.request.headers.get('range');
+  if (event.request.method !== 'GET' || (url.pathname.startsWith('/api/') && !isImmutableMediaRoute)) {
     return;
   }
 
@@ -46,10 +48,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For images and fonts: Cache First with 30-day fallback
+  // For images, immutable MySQL media files, and fonts: Cache First
   if (
+    isImmutableMediaRoute ||
     url.pathname.match(/\.(png|jpg|jpeg|webp|svg|ico|woff|woff2|ttf)$/i) ||
-    url.origin.includes('cloudinary.com') ||
     url.origin.includes('fonts.gstatic.com')
   ) {
     event.respondWith(

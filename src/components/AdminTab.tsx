@@ -11,6 +11,7 @@ import {
 import JSZip from 'jszip';
 import { AdminRatingPanel } from './AdminRatingPanel';
 import { AdminAppointmentLetterStudioPanel } from './AdminAppointmentLetterStudioPanel';
+import { AdminCloudinaryMigrationPanel } from './AdminCloudinaryMigrationPanel';
 import {
   fetchWebsiteFeedbackForAdmin,
   deleteWebsiteFeedbackForAdmin,
@@ -3033,9 +3034,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     },
     {
       key: 'cloudinary',
-      label: 'Cloud Storage',
-      shortLabel: 'Storage',
-      icon: <Cloud className="w-4 h-4 shrink-0" />,
+      label: 'MySQL मीडिया / स्थलांतर',
+      shortLabel: 'MySQL मीडिया',
+      icon: <Database className="w-4 h-4 shrink-0 text-[#193568]" />,
       allowed: Boolean(currentUser?.isSuperAdmin || currentUser?.permissions.manageCloudinary),
     },
     {
@@ -7735,105 +7736,37 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               </div>
             )}
 
-            {/* Cloud Storage Config */}
+            {/* Hostkarle MySQL Media Storage & 1-Click Cloudinary Migration Center */}
             {activeAdminSubTab === 'cloudinary' && (currentUser?.isSuperAdmin || currentUser?.permissions.manageCloudinary) && (
-              <div className="bg-white p-6 rounded-xl border border-slate-300 shadow-md space-y-4 max-w-lg mx-auto">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <h3 className="text-base font-bold text-[#17366d]">
-                      Cloud Storage Settings
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveAdminSubTab(currentUser?.isSuperAdmin ? 'applications' : getFirstAllowedAdminTab(currentUser?.permissions || ALL_ADMIN_PERMISSIONS_FALSE))}
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                    title="Close"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-
-                {/* Status Message */}
-                {cloudinaryStatusMsg && (
-                  <div
-                    className={`p-3 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 ${
-                      cloudinaryStatusMsg.type === 'success'
-                        ? 'bg-emerald-50 border border-emerald-300 text-emerald-900'
-                        : 'bg-rose-50 border border-rose-300 text-rose-900'
-                    }`}
-                  >
-                    <span className="truncate">{cloudinaryStatusMsg.text}</span>
-                    <button
-                      type="button"
-                      onClick={() => setCloudinaryStatusMsg(null)}
-                      className="text-slate-400 hover:text-slate-700"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-
-                <form onSubmit={handleSaveCloudinarySettings} className="space-y-3.5 text-xs">
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">
-                      Cloud Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={cloudinaryCloudName}
-                      onChange={(e) => setCloudinaryCloudName(e.target.value)}
-                      className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono focus:bg-white focus:outline-none focus:border-[#df6b16]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">
-                      Unsigned Upload Preset
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={cloudinaryPreset}
-                      onChange={(e) => setCloudinaryPreset(e.target.value)}
-                      className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg font-mono focus:bg-white focus:outline-none focus:border-[#df6b16]"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="checkbox"
-                      id="cldEnabled"
-                      checked={cloudinaryEnabled}
-                      onChange={(e) => setCloudinaryEnabled(e.target.checked)}
-                      className="w-4 h-4 text-[#df6b16] rounded border-slate-300"
-                    />
-                    <label htmlFor="cldEnabled" className="font-medium text-slate-700 cursor-pointer">
-                      Enable cloud uploads
-                    </label>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="submit"
-                      className="flex-1 bg-[#df6b16] hover:bg-[#c85c0e] text-white font-bold py-2 rounded-lg transition-colors shadow-2xs"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleTestCloudinaryUpload}
-                      disabled={isTestingCloudinary}
-                      className="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2 rounded-lg transition-colors flex items-center gap-1.5"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isTestingCloudinary ? 'animate-spin' : ''}`} />
-                      <span>{isTestingCloudinary ? 'Testing...' : 'Test'}</span>
-                    </button>
-                  </div>
-                </form>
-              </div>
+              <AdminCloudinaryMigrationPanel
+                onClose={() =>
+                  setActiveAdminSubTab(
+                    currentUser?.isSuperAdmin
+                      ? 'applications'
+                      : getFirstAllowedAdminTab(
+                          currentUser?.permissions || ALL_ADMIN_PERMISSIONS_FALSE
+                        )
+                  )
+                }
+                onFeedback={(text, type) => showAdminFeedback(text, type)}
+                onMigrationCompleted={async () => {
+                  try {
+                    if (onFetchApplications) await onFetchApplications(true);
+                    const freshLeaders = await fetchDynamicLeaders(true);
+                    if (freshLeaders && freshLeaders.length > 0) {
+                      const normalized = normalizeDynamicLeadersList(freshLeaders);
+                      setDynamicLeaders(normalized);
+                      safeStorageSetItem(
+                        typeof localStorage !== 'undefined' ? localStorage : null,
+                        DYNAMIC_LEADERSHIP_STORAGE_KEY,
+                        JSON.stringify(normalized)
+                      );
+                    }
+                  } catch (e) {
+                    console.warn('Post-migration refresh warning:', e);
+                  }
+                }}
+              />
             )}
 
             {/* Super Admin Only: WhatsApp API Setup & Broadcast Studio */}

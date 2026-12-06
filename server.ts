@@ -93,6 +93,13 @@ import {
   mysqlUpdateLetterpadEntry,
 } from './src/db/mysqlRepository';
 import {
+  isValidMediaAssetId,
+  mysqlSaveMediaAsset,
+  mysqlGetMediaAssetById,
+  mysqlAuditCloudinaryReferences,
+  mysqlMigrateCloudinaryBatch,
+} from './src/db/mysqlMediaRepository';
+import {
   QUICK_PIN_SETTING_KEY,
   PresidentQuickPinStore,
   createEmptyQuickPinStore,
@@ -1150,7 +1157,7 @@ function detectSafeMediaFileFromBuffer(
   return null;
 }
 
-app.post('/api/media/upload', requireAdminOrSubAdmin(), (req, res) => {
+app.post('/api/media/upload', requireAdminOrSubAdmin(), async (req, res) => {
   try {
     const authSession = (req as express.Request & { authSession?: SessionPayload }).authSession;
     const rawFolder = String(req.body?.folder || '').trim().toLowerCase();
@@ -1204,6 +1211,26 @@ app.post('/api/media/upload', requireAdminOrSubAdmin(), (req, res) => {
       });
     }
 
+    // Primary storage: Hostkarle MySQL `media_assets` table (redeploy-proof & SHA-256 deduplicated)
+    if (isMysqlActive()) {
+      const saved = await mysqlSaveMediaAsset({
+        folder: rawFolder,
+        mimeType: detected.mime,
+        ext: detected.ext,
+        buffer: fileBuffer,
+      });
+      return res.json({
+        status: 'success',
+        url: saved.url,
+        id: saved.id,
+        mime: detected.mime,
+        sizeKb: Math.max(1, Math.round(saved.sizeBytes / 1024)),
+        storage: 'mysql',
+        deduplicated: saved.deduplicated,
+      });
+    }
+
+    // Local preview fallback when MySQL is disabled
     const targetDir = path.resolve(UPLOADS_ROOT_DIR, rawFolder);
     if (!targetDir.startsWith(UPLOADS_ROOT_DIR + path.sep)) {
       return res.status(400).json({ status: 'error', message: 'अवैध स्टोरेज मार्ग.' });
@@ -1223,12 +1250,134 @@ app.post('/api/media/upload', requireAdminOrSubAdmin(), (req, res) => {
       url: publicUrl,
       mime: detected.mime,
       sizeKb: Math.max(1, Math.round(fileBuffer.length / 1024)),
+      storage: 'disk',
     });
   } catch (err: any) {
-    console.error('Server disk media upload error:', err);
+    console.error('Media upload error:', err);
     return res.status(500).json({
       status: 'error',
       message: 'सर्व्हरवर फाईल सेव्ह करताना त्रुटी आली: ' + (err?.message || 'Error'),
+    });
+  }
+});
+
+// Public immutable media delivery from Hostkarle MySQL `media_assets`
+// Supports 1-year browser/PWA caching, ETag 304, and HTTP Range streaming for videos
+app.get('/api/media/file/:id', async (req, res) => {
+  try {
+    const id = String(req.params?.id || '').trim();
+    if (!isValidMediaAssetId(id)) {
+      return res.status(400).send('Invalid media ID');
+    }
+    if (!isMysqlActive()) {
+      return res.status(404).send('Media not found');
+    }
+
+    const asset = await mysqlGetMediaAssetById(id);
+    if (!asset) {
+      return res.status(404).send('Media not found');
+    }
+
+    const etag = asset.sha256 ? `"${asset.sha256}"` : `"${asset.id}"`;
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', etag);
+    res.setHeader('Accept-Ranges', 'bytes');
+    if (asset.mimeType === 'application/pdf') {
+      res.setHeader('Content-Disposition', `inline; filename="${asset.id}.pdf"`);
+    }
+
+    const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
+    if (ifNoneMatch && ifNoneMatch === etag) {
+      return res.status(304).end();
+    }
+
+    const totalLen = asset.dataBlob.length;
+    const rangeHeader = String(req.headers.range || '').trim();
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const rangeParts = rangeHeader.replace(/^bytes=/i, '').split('-');
+      const start = parseInt(rangeParts[0], 10);
+      const end = rangeParts[1] ? parseInt(rangeParts[1], 10) : totalLen - 1;
+      if (
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        start < 0 ||
+        end >= totalLen ||
+        start > end
+      ) {
+        res.setHeader('Content-Range', `bytes */${totalLen}`);
+        return res.status(416).end();
+      }
+      const chunk = asset.dataBlob.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLen}`);
+      res.setHeader('Content-Length', String(chunk.length));
+      return res.end(chunk);
+    }
+
+    res.setHeader('Content-Length', String(totalLen));
+    return res.end(asset.dataBlob);
+  } catch (err: any) {
+    console.error('MySQL media serve error:', err);
+    return res.status(500).send('Media read error');
+  }
+});
+
+// Super Admin: Audit all remaining Cloudinary URLs across every MySQL table
+app.get('/api/media/cloudinary-audit', requireSuperAdmin, async (req, res) => {
+  try {
+    if (!isMysqlActive()) {
+      return sendFreshJson(req, res, {
+        status: 'success',
+        mysqlActive: false,
+        totalRemainingRows: 0,
+        tables: [],
+        mediaStats: { totalFiles: 0, totalBytes: 0, byFolder: [] },
+        checkedAt: new Date().toISOString(),
+      });
+    }
+    const report = await mysqlAuditCloudinaryReferences();
+    return sendFreshJson(req, res, {
+      status: 'success',
+      mysqlActive: true,
+      ...report,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: 'Cloudinary ऑडिट करताना त्रुटी आली: ' + (err?.message || 'Error'),
+    });
+  }
+});
+
+// Super Admin: Safe batch migration of Cloudinary URLs directly into Hostkarle MySQL `media_assets`
+app.post('/api/media/cloudinary-migrate', requireSuperAdmin, async (req, res) => {
+  try {
+    if (!isMysqlActive()) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'MySQL डेटाबेस सक्रिय नाही. कृपया आधी Hostkarle MySQL कनेक्ट करा.',
+      });
+    }
+    const batchSize = Math.min(25, Math.max(1, Number(req.body?.batchSize || 10)));
+    const targetTable = typeof req.body?.targetTable === 'string' ? req.body.targetTable.trim() : '';
+    const skipRowKeys = Array.isArray(req.body?.skipRowKeys) ? req.body.skipRowKeys : [];
+
+    const result = await mysqlMigrateCloudinaryBatch({
+      batchSize,
+      targetTable: targetTable || undefined,
+      skipRowKeys,
+    });
+    return res.json({
+      status: 'success',
+      ...result,
+    });
+  } catch (err: any) {
+    console.error('Cloudinary → MySQL migration error:', err);
+    return res.status(500).json({
+      status: 'error',
+      message: 'स्थलांतर प्रक्रियेत त्रुटी आली: ' + (err?.message || 'Error'),
     });
   }
 });

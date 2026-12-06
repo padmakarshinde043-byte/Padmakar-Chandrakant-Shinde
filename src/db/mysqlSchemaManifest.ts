@@ -349,6 +349,26 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
       { name: 'idx_letterpad_date', definition: 'INDEX `idx_letterpad_date` (`letter_date`)' },
     ],
   },
+  {
+    table: 'media_assets',
+    marathiLabel: 'मीडिया फाइल्स संग्रह (media_assets)',
+    primaryKey: 'id',
+    columns: [
+      { name: 'id', definition: 'VARCHAR(96) NOT NULL' },
+      { name: 'folder', definition: "VARCHAR(32) NOT NULL DEFAULT 'general'" },
+      { name: 'mime_type', definition: "VARCHAR(96) NOT NULL DEFAULT 'application/octet-stream'" },
+      { name: 'ext', definition: "VARCHAR(16) NOT NULL DEFAULT 'bin'" },
+      { name: 'size_bytes', definition: 'INT UNSIGNED NOT NULL DEFAULT 0' },
+      { name: 'sha256', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+      { name: 'source_url', definition: 'TEXT NULL' },
+      { name: 'data_blob', definition: 'LONGBLOB NOT NULL' },
+      { name: 'created_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    ],
+    indexes: [
+      { name: 'idx_media_sha256', definition: 'INDEX `idx_media_sha256` (`sha256`)' },
+      { name: 'idx_media_folder', definition: 'INDEX `idx_media_folder` (`folder`)' },
+    ],
+  },
 ];
 
 export function buildCreateTableSql(spec: MysqlTableSpec): string {

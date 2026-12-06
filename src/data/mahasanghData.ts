@@ -375,7 +375,7 @@ export const ADVISORY_BOARD: Leader[] = [
     region: "सर्वोच्च न्यायालय, दिल्ली",
     education: "",
     phone: "-",
-    photo: "https://res.cloudinary.com/fdrjsgjy/image/upload/v1794299176/ndijznapakkgr9nlcae0.jpg",
+    photo: "",
     category: "कायदेविषयक सल्लागार"
   },
   {
@@ -385,7 +385,7 @@ export const ADVISORY_BOARD: Leader[] = [
     region: "सर्वोच्च न्यायालय, दिल्ली",
     education: "",
     phone: "-",
-    photo: "https://res.cloudinary.com/fdrjsgjy/image/upload/v1794299131/jlq3xxwoynv8z7h3umvj.jpg",
+    photo: "",
     category: "कायदेविषयक सल्लागार"
   },
   ...DEFAULT_MARGDARSHAK_SEED
