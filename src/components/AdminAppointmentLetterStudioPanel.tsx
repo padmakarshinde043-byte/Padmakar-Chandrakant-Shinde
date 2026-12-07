@@ -515,12 +515,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     resendReason?: string;
   }): Promise<{ ok: boolean; error?: string; log?: DispatchLogEntry }> => {
     const { item, recipientEmail, subject, customMessage, resendReason } = params;
-    const pdfResult = await renderUnifiedAppointmentLetterPdf({
-      member: item,
-      serialNo: item.serialNo || 1,
-      template,
-    });
 
+    // Fast link-only dispatch: zero heavy PDF attachment, instant download link on mahasangh.in
     const res = await fetch('/api/appointment-letter/send-email', {
       method: 'POST',
       credentials: 'include',
@@ -534,8 +530,6 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
         subject: subject?.trim() || '',
         customMessage: customMessage?.trim() || '',
         resendReason: resendReason?.trim() || '',
-        pdfBase64: pdfResult.base64,
-        pdfFileName: pdfResult.fileName,
       }),
     });
 
@@ -549,6 +543,47 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     }
 
     return { ok: true, log: data.log };
+  };
+
+  const sendBulkEmailChunk = async (params: {
+    entries: Array<{
+      officialId: string;
+      recipientEmail: string;
+      subject?: string;
+      resendReason?: string;
+    }>;
+    customMessage?: string;
+    resendReason?: string;
+  }): Promise<{
+    results: Array<{ officialId: string; ok: boolean; error?: string; log?: DispatchLogEntry }>;
+    batchError?: string;
+  }> => {
+    const res = await fetch('/api/appointment-letter/send-bulk', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({
+        items: params.entries,
+        customMessage: params.customMessage?.trim() || '',
+        resendReason: params.resendReason?.trim() || '',
+      }),
+    });
+    const data = await res.json().catch(() => ({} as any));
+    if (!res.ok || data?.status !== 'success' || !Array.isArray(data?.results)) {
+      const errMsg = data?.message || 'बॅच ईमेल प्रेषण अयशस्वी झाले.';
+      return {
+        batchError: errMsg,
+        results: params.entries.map((e) => ({
+          officialId: e.officialId,
+          ok: false,
+          error: errMsg,
+        })),
+      };
+    }
+    return { results: data.results };
   };
 
   const handleConfirmSingleEmailSend = async () => {
@@ -599,7 +634,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       }
 
       onFeedback(
-        `'${formatOfficialFullName(singleEmailModalItem)}' यांना A4 PDF नियुक्तीपत्र व पोर्टल लिंक '${cleanRecipient}' वर पाठवण्यात आली!`,
+        `'${formatOfficialFullName(singleEmailModalItem)}' यांना तत्काळ PDF डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल '${cleanRecipient}' वर पाठवला!`,
         'success'
       );
       setSingleEmailModalItem(null);
@@ -677,7 +712,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       });
       await loadDispatchListFromServer(true);
       onFeedback(
-        `'${fullName}' यांना '${draft}' वर नियुक्तीपत्र PDF यशस्वीरित्या पाठवले!`,
+        `'${fullName}' यांना '${draft}' वर तत्काळ PDF डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल पाठवला!`,
         'success'
       );
     } catch (err: any) {
@@ -712,6 +747,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     const failedIds: string[] = [];
     let succeeded = 0;
     let failed = 0;
+    const CHUNK_SIZE = 10;
 
     setBulkProgress({
       total: quickEditedValidEntries.length,
@@ -723,63 +759,79 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       failedIds: [],
     });
 
-    for (let i = 0; i < quickEditedValidEntries.length; i++) {
+    for (let start = 0; start < quickEditedValidEntries.length; start += CHUNK_SIZE) {
       if (cancelBulkRef.current) break;
-      const { item, email } = quickEditedValidEntries[i];
-      const fullName = formatOfficialFullName(item);
-      const serialPadded = String(item.serialNo || 1).padStart(2, '0');
+      const chunk = quickEditedValidEntries.slice(start, start + CHUNK_SIZE);
+      const batchLabel = `${formatOfficialFullName(chunk[0].item)}${
+        chunk.length > 1 ? ` (+${chunk.length - 1} इतर)` : ''
+      }`;
 
       setBulkProgress({
         total: quickEditedValidEntries.length,
-        processed: i,
+        processed: start,
         succeeded,
         failed,
         skippedPending: 0,
-        currentName: fullName,
+        currentName: batchLabel,
         failedIds: [...failedIds],
       });
 
+      // Persist edited email overrides for this chunk first
+      await Promise.all(
+        chunk.map(({ item, email }) => persistEmailOverride(item.id, email).catch(() => {}))
+      );
+
       try {
-        await persistEmailOverride(item.id, email);
-        const res = await sendEmailForSingleItem({
-          item,
-          recipientEmail: email,
-          subject: `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`,
+        const chunkRes = await sendBulkEmailChunk({
+          entries: chunk.map(({ item, email }) => {
+            const fullName = formatOfficialFullName(item);
+            const serialPadded = String(item.serialNo || 1).padStart(2, '0');
+            return {
+              officialId: item.id,
+              recipientEmail: email,
+              subject: `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`,
+              resendReason:
+                item.dispatchLog?.lastStatus === 'failed'
+                  ? 'पेंडिंग / अयशस्वी ईमेल दुरुस्त करून पाठवला'
+                  : '',
+            };
+          }),
           customMessage: bulkMessage || DEFAULT_EMAIL_GREETING_MESSAGE,
-          resendReason:
-            item.dispatchLog?.lastStatus === 'failed'
-              ? 'पेंडिंग / अयशस्वी ईमेल दुरुस्त करून पाठवला'
-              : '',
         });
-        if (res.ok) {
-          succeeded += 1;
+
+        const clearedIds: string[] = [];
+        for (const r of chunkRes.results) {
+          if (r.ok) {
+            succeeded += 1;
+            clearedIds.push(r.officialId);
+          } else {
+            failed += 1;
+            failedIds.push(r.officialId);
+          }
+        }
+        if (clearedIds.length > 0) {
           setQuickEmailDrafts((prev) => {
             const next = { ...prev };
-            delete next[item.id];
+            for (const id of clearedIds) delete next[id];
             return next;
           });
-        } else {
+        }
+      } catch {
+        for (const { item } of chunk) {
           failed += 1;
           failedIds.push(item.id);
         }
-      } catch {
-        failed += 1;
-        failedIds.push(item.id);
       }
 
       setBulkProgress({
         total: quickEditedValidEntries.length,
-        processed: i + 1,
+        processed: Math.min(start + chunk.length, quickEditedValidEntries.length),
         succeeded,
         failed,
         skippedPending: 0,
-        currentName: fullName,
+        currentName: batchLabel,
         failedIds: [...failedIds],
       });
-
-      if (i < quickEditedValidEntries.length - 1 && !cancelBulkRef.current) {
-        await new Promise((r) => setTimeout(r, 600));
-      }
     }
 
     setIsBulkSending(false);
@@ -787,7 +839,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
     if (failed === 0) {
       onFeedback(
-        `एडिट केलेल्या सर्व ${succeeded} पेंडिंग पदाधिकाऱ्यांचे ईमेल सेव्ह करून नियुक्तीपत्र पाठवले!`,
+        `एडिट केलेल्या सर्व ${succeeded} पेंडिंग पदाधिकाऱ्यांना तत्काळ डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल पाठवले!`,
         'success'
       );
     } else {
@@ -817,6 +869,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     const failedIds: string[] = [];
     let succeeded = 0;
     let failed = 0;
+    const CHUNK_SIZE = 10;
 
     setBulkProgress({
       total: validTargets.length,
@@ -828,57 +881,66 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       failedIds: [],
     });
 
-    for (let i = 0; i < validTargets.length; i++) {
+    for (let start = 0; start < validTargets.length; start += CHUNK_SIZE) {
       if (cancelBulkRef.current) break;
-      const item = validTargets[i];
-      const fullName = formatOfficialFullName(item);
+      const chunk = validTargets.slice(start, start + CHUNK_SIZE);
+      const batchLabel = `${formatOfficialFullName(chunk[0])}${
+        chunk.length > 1 ? ` (+${chunk.length - 1} इतर)` : ''
+      }`;
+
       setBulkProgress({
         total: validTargets.length,
-        processed: i,
+        processed: start,
         succeeded,
         failed,
         skippedPending: skippedPendingCount,
-        currentName: fullName,
+        currentName: batchLabel,
         failedIds: [...failedIds],
       });
 
       try {
-        const res = await sendEmailForSingleItem({
-          item,
-          recipientEmail: item.resolvedEmail,
+        const chunkRes = await sendBulkEmailChunk({
+          entries: chunk.map((item) => ({
+            officialId: item.id,
+            recipientEmail: item.resolvedEmail,
+          })),
           customMessage: bulkMessage,
           resendReason: bulkResendReason,
         });
-        if (res.ok) {
-          succeeded += 1;
+
+        const okIds: string[] = [];
+        for (const r of chunkRes.results) {
+          if (r.ok) {
+            succeeded += 1;
+            okIds.push(r.officialId);
+          } else {
+            failed += 1;
+            failedIds.push(r.officialId);
+          }
+        }
+        if (okIds.length > 0) {
           setSelectedIds((prev) => {
             const next = { ...prev };
-            delete next[item.id];
+            for (const id of okIds) delete next[id];
             return next;
           });
-        } else {
+        }
+      } catch {
+        for (const item of chunk) {
           failed += 1;
           failedIds.push(item.id);
         }
-      } catch {
-        failed += 1;
-        failedIds.push(item.id);
       }
 
       setBulkProgress({
         total: validTargets.length,
-        processed: i + 1,
+        processed: Math.min(start + chunk.length, validTargets.length),
         succeeded,
         failed,
         skippedPending: skippedPendingCount,
-        currentName: fullName,
+        currentName: batchLabel,
         failedIds: [...failedIds],
       });
-
-      // Polite throttle between SMTP deliveries
-      if (i < validTargets.length - 1 && !cancelBulkRef.current) {
-        await new Promise((r) => setTimeout(r, 600));
-      }
     }
 
     setIsBulkSending(false);
@@ -895,7 +957,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
     if (failed === 0) {
       onFeedback(
-        `${succeeded} वैध ईमेलधारकांना नियुक्तीपत्र PDF यशस्वीरित्या पाठवले!${pendingSuffix}`,
+        `${succeeded} वैध ईमेलधारकांना तत्काळ डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल यशस्वीरित्या पाठवले!${pendingSuffix}`,
         'success'
       );
     } else {
@@ -2310,7 +2372,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="font-bold text-base text-[#193568] flex items-center gap-2">
                 <Mail className="w-5 h-5 text-[#df6b16]" />
-                <span>नियुक्तीपत्र ईमेल प्रेषण (PDF + पोर्टल लिंक)</span>
+                <span>नियुक्तीपत्र ईमेल प्रेषण (त्वरित PDF डाऊनलोड लिंक)</span>
               </h3>
               <button
                 type="button"
@@ -2395,8 +2457,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                   </div>
                 )}
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-[11px] leading-relaxed">
-                <strong>प्रेषण तपशील:</strong> <code>contact@mahasangh.in</code> वरून जतन केलेल्या अधिकृत टेम्पलेटचे A4 PDF संलग्नक (~400KB–950KB) आणि सुरक्षित पोर्टल डाउनलोड लिंक पाठवली जाईल.
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-emerald-950 text-[11px] leading-relaxed">
+                <strong>जलद प्रेषण (जड PDF अटॅचमेंटशिवाय):</strong> <code>contact@mahasangh.in</code> वरून हलका अधिकृत ईमेल व <strong>१-क्लिक थेट A4 PDF डाऊनलोड लिंक</strong> पाठवली जाईल. यामुळे ईमेल झटपट पोहोचतो आणि सर्व्हर/डेटाबेसवर कोणताही ताण पडत नाही.
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -2419,7 +2481,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                     <Send className="w-4 h-4 text-[#efb24b]" />
                   )}
                   <span>
-                    {isSendingSingleEmail ? 'PDF तयार करून पाठवत आहे...' : 'ईमेल व PDF पाठवा'}
+                    {isSendingSingleEmail ? 'ईमेल पाठवत आहे...' : 'जलद ईमेल व लिंक पाठवा'}
                   </span>
                 </button>
               </div>
@@ -2525,8 +2587,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                 />
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-600 text-[11px] leading-relaxed">
-                प्रत्येक पात्र पदाधिकाऱ्यासाठी स्वतंत्र नाव, पदनाम, तालुका व जावक क्रमांकाचे A4 PDF तयार करून क्रमाने <code>contact@mahasangh.in</code> वरून पाठवले जाईल. एखाद्या मेलमध्ये त्रुटी आल्यास पुढील प्रेषण न थांबता सुरू राहील.
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-emerald-950 text-[11px] leading-relaxed">
+                <strong>जलद बॅच प्रेषण (Link-Only Mode):</strong> जड PDF अटॅचमेंटऐवजी प्रत्येक पात्र पदाधिकाऱ्याला त्यांच्या नावाची सुरक्षित <strong>१-क्लिक A4 PDF डाऊनलोड लिंक</strong> १०-१० च्या जलद बॅचमध्ये पाठवली जाईल. यामुळे ईमेल अतिशय वेगाने जातात आणि होस्टिंग/डेटाबेसवर अत्यल्प ताण येतो.
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">

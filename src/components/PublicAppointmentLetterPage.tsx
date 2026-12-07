@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Award, Download, Home, Printer, RefreshCw, ShieldCheck, AlertCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Award, CheckCircle2, Download, Home, Printer, RefreshCw, ShieldCheck, AlertCircle } from 'lucide-react';
 import { OfficialMember } from '../data/rkMaharashtraData';
 import {
   AppointmentLetterTemplateConfig,
@@ -27,6 +27,9 @@ export const PublicAppointmentLetterPage: React.FC<PublicAppointmentLetterPagePr
     DEFAULT_APPOINTMENT_LETTER_TEMPLATE
   );
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadDone, setDownloadDone] = useState(false);
+  const [autoDownloadRequested, setAutoDownloadRequested] = useState(false);
+  const autoDownloadTriggeredRef = useRef(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -44,6 +47,9 @@ export const PublicAppointmentLetterPage: React.FC<PublicAppointmentLetterPagePr
       try {
         const params = new URLSearchParams(window.location.search);
         const token = params.get('token') || '';
+        const wantAutoDownload = params.get('download') === '1';
+        setAutoDownloadRequested(wantAutoDownload);
+
         if (!token) {
           setError('या लिंकमध्ये वैध नियुक्तीपत्र संदर्भ (Token) आढळला नाही.');
           setLoading(false);
@@ -71,7 +77,7 @@ export const PublicAppointmentLetterPage: React.FC<PublicAppointmentLetterPagePr
     loadLetter();
   }, []);
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = useCallback(async () => {
     if (!official) return;
     setIsDownloading(true);
     try {
@@ -81,12 +87,37 @@ export const PublicAppointmentLetterPage: React.FC<PublicAppointmentLetterPagePr
         template,
       });
       triggerPdfBlobDownload(result.blob, result.fileName);
+      setDownloadDone(true);
     } catch (err: any) {
       setError('PDF तयार करताना त्रुटी आली: ' + (err?.message || ''));
     } finally {
       setIsDownloading(false);
     }
-  };
+  }, [official, serialNo, template]);
+
+  // If opened via 1-click download link (?download=1), trigger A4 PDF download automatically once ready
+  useEffect(() => {
+    if (!autoDownloadRequested || !official || loading || autoDownloadTriggeredRef.current) {
+      return;
+    }
+    autoDownloadTriggeredRef.current = true;
+    let cancelled = false;
+    const run = async () => {
+      try {
+        if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
+          await (document as any).fonts.ready;
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 350));
+      if (!cancelled) {
+        await handleDownloadPdf();
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [autoDownloadRequested, official, loading, handleDownloadPdf]);
 
   const previewScale = Math.min(1, Math.max(0.36, (viewportWidth - 36) / A4_PX_WIDTH));
 
@@ -166,13 +197,35 @@ export const PublicAppointmentLetterPage: React.FC<PublicAppointmentLetterPagePr
           </div>
         ) : (
           <div className="w-full max-w-5xl flex flex-col items-center gap-4">
-            <div className="w-full max-w-[794px] bg-white border border-slate-200 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 print:hidden">
-              <div>
-                पदाधिकारी: <strong className="text-[#193568]">{formatOfficialFullName(official)}</strong>
+            <div className="w-full max-w-[794px] bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-700 shadow-xs print:hidden">
+              <div className="space-y-0.5">
+                <div>
+                  पदाधिकारी: <strong className="text-[#193568]">{formatOfficialFullName(official)}</strong>
+                </div>
+                <div className="font-mono tabular-nums text-[11px] text-slate-500">
+                  संदर्भ क्र.: <strong className="text-[#851216]">MS/2026/{String(serialNo).padStart(2, '0')}</strong>
+                </div>
+                {downloadDone && (
+                  <div className="text-emerald-700 font-semibold flex items-center gap-1 pt-0.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>A4 PDF डाऊनलोड सुरू झाले! न मिळाल्यास उजवीकडील बटणावर क्लिक करा.</span>
+                  </div>
+                )}
               </div>
-              <div className="font-mono tabular-nums">
-                संदर्भ क्र.: <strong className="text-[#851216]">MS/2026/{String(serialNo).padStart(2, '0')}</strong>
-              </div>
+
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={isDownloading}
+                className="min-h-[42px] bg-[#df6b16] hover:bg-[#c2590d] text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 shrink-0"
+              >
+                {isDownloading ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>{isDownloading ? 'PDF तयार होत आहे...' : 'तत्काळ A4 PDF डाऊनलोड करा'}</span>
+              </button>
             </div>
 
             <AppointmentLetterA4Sheet
