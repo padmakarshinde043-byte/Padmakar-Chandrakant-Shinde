@@ -6,7 +6,13 @@
  * - Uses in-flight deduplication and short TTL caching for instant navigation
  */
 
-import { OfficialMember, AppointedPostItem, DEFAULT_APPOINTED_POSTS, SUPER_ADMIN_PASSWORD } from '../data/rkMaharashtraData';
+import {
+  OfficialMember,
+  AppointedPostItem,
+  DEFAULT_APPOINTED_POSTS,
+  SUPER_ADMIN_PASSWORD,
+  normalizeAppointedPostsList,
+} from '../data/rkMaharashtraData';
 import { Leader, DEFAULT_AUTHORITATIVE_LEADERS, normalizeOfficialCadre } from '../data/mahasanghData';
 import { toEnglishDigits } from '../utils/formatters';
 import { isSqlBackendActive, sqlApiRequest, getAuthHeaders } from '../api/sqlBridge';
@@ -357,13 +363,14 @@ export async function fetchAppointedPosts(forceRefresh = false): Promise<Appoint
         const sqlRes = await res.json();
         const data = sqlRes?.items;
         if (Array.isArray(data) && data.length > 0) {
-          const normalized: AppointedPostItem[] = data
+          const mapped: AppointedPostItem[] = data
             .filter((p: any) => p && typeof p.name === 'string' && p.name.trim())
             .map((p: any) => ({
               name: String(p.name).trim(),
               isTaluka: Boolean(p.isTaluka),
               ...(p.level ? { level: p.level } : {}),
             }));
+          const { items: normalized } = normalizeAppointedPostsList(mapped);
           if (normalized.length > 0) {
             postsLastFetchedAt = Date.now();
             try {
@@ -396,13 +403,14 @@ export async function fetchAppointedPosts(forceRefresh = false): Promise<Appoint
  * across tabs and components via localStorage + CustomEvent + BroadcastChannel.
  */
 export async function saveAppointedPostsToRtdb(posts: AppointedPostItem[]): Promise<void> {
-  const normalized: AppointedPostItem[] = posts
+  const mapped: AppointedPostItem[] = posts
     .filter((p) => p && typeof p.name === 'string' && p.name.trim().length > 0)
     .map((p) => ({
       name: String(p.name).trim(),
       isTaluka: p.level ? p.level === 'taluka' : Boolean(p.isTaluka),
       ...(p.level ? { level: p.level } : {}),
     }));
+  const { items: normalized } = normalizeAppointedPostsList(mapped);
 
   const task = postsSaveQueue.then(async () => {
     // Update local caches & cross-tab listeners right away so same-device tabs sync instantly

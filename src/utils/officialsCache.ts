@@ -4,6 +4,7 @@ import {
   DEFAULT_APPOINTED_POSTS,
   PostLevelType,
   getPostLevel,
+  normalizeAppointedPostsList,
 } from '../data/rkMaharashtraData';
 
 export const CACHE_KEY_OFFICIALS = 'rk2026_officials_cache_v1';
@@ -113,11 +114,11 @@ export function getPostsFromStorageSync(storage?: StorageLike | null): Appointed
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
   const primary = readCachedJson<AppointedPostItem[] | null>(store, CACHE_KEY_POSTS, null, isPostArray);
   if (primary && primary.length > 0) {
-    return primary;
+    return normalizeAppointedPostsList(primary).items;
   }
   const legacy = readCachedJson<AppointedPostItem[] | null>(store, LEGACY_CACHE_KEY_POSTS, null, isPostArray);
   if (legacy && legacy.length > 0) {
-    return legacy;
+    return normalizeAppointedPostsList(legacy).items;
   }
   return DEFAULT_APPOINTED_POSTS;
 }

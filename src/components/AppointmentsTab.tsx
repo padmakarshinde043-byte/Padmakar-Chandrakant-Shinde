@@ -17,7 +17,7 @@ import {
   uploadCompressedPhotoToCloudinaryOrFallback,
 } from '../utils/cloudinary';
 import {
-  DISTRICT_TALUKAS_MAP, MAHARASHTRA_36_DISTRICTS, OfficialMember, AppointedPostItem,
+  DISTRICT_TALUKAS_MAP, MAHARASHTRA_36_DISTRICTS, OfficialMember, AppointedPostItem, PostLevelType,
   SUPER_ADMIN_PASSWORD, MASTER_DEV_ADMIN_PASSWORD, DEFAULT_DISTRICT_PASSWORD,
   DEFAULT_APPOINTED_POSTS, formatAppointedPostWithTaluka, isTalukaLevelPost, getPostLevelLabel, getPostLevel,
   getAppointmentCommitteeInfo
@@ -273,6 +273,7 @@ export const AppointmentsTab: React.FC = () => {
   const [formMiddleName, setFormMiddleName] = useState<string>('');
   const [formLastName, setFormLastName] = useState<string>('');
   const [formPost, setFormPost] = useState<string>('जिल्हाध्यक्ष');
+  const [formPostLevel, setFormPostLevel] = useState<PostLevelType | undefined>(undefined);
   const [formDistrict, setFormDistrict] = useState<string>('बीड');
   const [formTaluka, setFormTaluka] = useState<string>('');
   const [formCadre, setFormCadre] = useState<string>('केंद्रप्रमुख');
@@ -489,12 +490,33 @@ export const AppointmentsTab: React.FC = () => {
     );
   }, [formDistrict]);
 
+  // Matched post object from postsList (respecting exact level to avoid same-name collisions)
+  const selectedPostItem = useMemo(() => {
+    if (formPostLevel) {
+      const exactWithLevel = postsList.find(
+        (p) => p.name === formPost && getPostLevel(p.name, p.level, p.isTaluka) === formPostLevel
+      );
+      if (exactWithLevel) return exactWithLevel;
+    }
+    return postsList.find((p) => p.name === formPost);
+  }, [postsList, formPost, formPostLevel]);
+
+  // Unique select value combining post name and level so same-named posts at different levels never collide
+  const selectedPostOptionValue = useMemo(() => {
+    const resolvedLevel =
+      formPostLevel ||
+      getPostLevel(selectedPostItem?.name || formPost, selectedPostItem?.level, selectedPostItem?.isTaluka);
+    return `${formPost}__LVL__${resolvedLevel}`;
+  }, [formPost, formPostLevel, selectedPostItem]);
+
   // Is selected post a taluka-level post? (State, Division, or District posts NEVER take a taluka)
   const isPostNeedsTaluka = useMemo(() => {
-    const found = postsList.find((p) => p.name === formPost);
-    if (found) return isTalukaLevelPost(found.name, found.isTaluka, found.level);
+    if (formPostLevel) return formPostLevel === 'taluka';
+    if (selectedPostItem) {
+      return isTalukaLevelPost(selectedPostItem.name, selectedPostItem.isTaluka, selectedPostItem.level);
+    }
     return isTalukaLevelPost(formPost);
-  }, [postsList, formPost]);
+  }, [selectedPostItem, formPost, formPostLevel]);
 
   // District Filtered & Rank-Sorted Officials List (Sorted by Dropdown Post Hierarchy)
   const districtOfficials = useMemo(() => {
@@ -1079,7 +1101,11 @@ export const AppointmentsTab: React.FC = () => {
     if (latestLocalPosts.length > 0) {
       setPostsList(latestLocalPosts);
     }
-    const initialDefaultPost = latestLocalPosts[0]?.name || postsList[0]?.name || 'जिल्हाध्यक्ष';
+    const initialPostItem = latestLocalPosts[0] || postsList[0];
+    const initialDefaultPost = initialPostItem?.name || 'जिल्हाध्यक्ष';
+    const initialDefaultLevel = initialPostItem
+      ? getPostLevel(initialPostItem.name, initialPostItem.level, initialPostItem.isTaluka)
+      : getPostLevel(initialDefaultPost);
     activeSelectedMemberIdRef.current = '';
     setFormError('');
     setEditingMemberId(null);
@@ -1094,6 +1120,7 @@ export const AppointmentsTab: React.FC = () => {
     setFormMiddleName('');
     setFormLastName('');
     setFormPost(initialDefaultPost);
+    setFormPostLevel(initialDefaultLevel);
     setFormDistrict(activeDist);
     setFormTaluka('');
     setFormCadre('केंद्रप्रमुख');
@@ -1114,7 +1141,14 @@ export const AppointmentsTab: React.FC = () => {
       .then((freshPosts) => {
         if (Array.isArray(freshPosts) && freshPosts.length > 0) {
           setPostsList(freshPosts);
-          setFormPost((prev) => (prev === initialDefaultPost ? freshPosts[0].name : prev));
+          setFormPost((prev) => {
+            if (prev === initialDefaultPost) {
+              const first = freshPosts[0];
+              setFormPostLevel(getPostLevel(first.name, first.level, first.isTaluka));
+              return first.name;
+            }
+            return prev;
+          });
         }
       })
       .catch(() => {});
@@ -1128,6 +1162,7 @@ export const AppointmentsTab: React.FC = () => {
       return;
     }
     const latestLocalPosts = getPostsFromStorageSync();
+    const activePosts = latestLocalPosts.length > 0 ? latestLocalPosts : postsList;
     if (latestLocalPosts.length > 0) {
       setPostsList(latestLocalPosts);
     }
@@ -1147,7 +1182,17 @@ export const AppointmentsTab: React.FC = () => {
     setFormFirstName(m.firstName || '');
     setFormMiddleName(m.middleName || '');
     setFormLastName(m.lastName || '');
-    setFormPost(m.appointedPost || '');
+    const editPostName = (m.appointedPost || '').trim();
+    const matchedEditPost =
+      (m.taluka?.trim()
+        ? activePosts.find(
+            (p) => p.name === editPostName && getPostLevel(p.name, p.level, p.isTaluka) === 'taluka'
+          )
+        : undefined) || activePosts.find((p) => p.name === editPostName);
+    setFormPost(editPostName);
+    setFormPostLevel(
+      getPostLevel(editPostName, matchedEditPost?.level, matchedEditPost?.isTaluka)
+    );
     setFormDistrict(m.district);
     setFormTaluka(m.taluka || '');
     const normalizedCadre = normalizeOfficialCadre(m.currentCadre);
@@ -1384,14 +1429,16 @@ export const AppointmentsTab: React.FC = () => {
 
       distOfficials.forEach((o) => {
         const p = (o.appointedPost || '').trim();
-        if (p.includes('राज्य')) {
+        const matchedPost = postsList.find((item) => item.name.trim() === p);
+        const postLvl = getPostLevel(p, matchedPost?.level, matchedPost?.isTaluka);
+        if (postLvl === 'state') {
           stateRep++;
-        } else if (p.includes('विभाग') || p.includes('विभागीय')) {
+        } else if (postLvl === 'division') {
           divRep++;
-        } else if (p.includes('तालुका') || isTalukaLevelPost(p)) {
+        } else if (postLvl === 'taluka') {
           talukaOfficial++;
         } else {
-          // District president (जिल्हाध्यक्ष), District Secretary, and other district posts
+          // District president (जिल्हाध्यक्ष), District Secretary, District Women Wing, and other district posts
           distOfficial++;
         }
       });
@@ -1939,7 +1986,7 @@ export const AppointmentsTab: React.FC = () => {
               <div className="bg-gradient-to-b from-sky-50/75 via-slate-50/70 to-white p-3.5 sm:p-6">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
                   {searchedOfficials.map((m, idx) => {
-                    const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                    const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka, postsList);
                     const cadre = normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख');
                     const details = m.workingPlace || '';
                     const tint = OFFICER_CAPSULE_TINTS[idx % OFFICER_CAPSULE_TINTS.length];
@@ -2093,7 +2140,7 @@ export const AppointmentsTab: React.FC = () => {
                     </div>
                   ) : (
                     districtOfficials.map((m, idx) => {
-                      const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                      const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka, postsList);
                       const cadre = normalizeOfficialCadre(m.currentCadre, 'केंद्रप्रमुख');
                       const details = m.workingPlace || '';
 
@@ -2163,7 +2210,7 @@ export const AppointmentsTab: React.FC = () => {
                         </tr>
                       ) : (
                         districtOfficials.map((m, idx) => {
-                          const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka);
+                          const displayPost = formatAppointedPostWithTaluka(m.appointedPost, m.taluka, postsList);
                           return (
                             <tr key={m.id} className="hover:bg-slate-50 transition-colors">
                               <td className="py-3 px-4 text-center font-semibold text-slate-600 font-mono tabular-nums border-r border-slate-200">
@@ -3205,12 +3252,21 @@ export const AppointmentsTab: React.FC = () => {
                         </label>
                         <select
                           id="appointed-post-select"
-                          value={formPost}
+                          value={selectedPostOptionValue}
                           onChange={(e) => {
-                            const val = e.target.value;
-                            setFormPost(val);
-                            const matched = postsList.find((p) => p.name === val);
-                            const needsTal = isTalukaLevelPost(val, matched?.isTaluka, matched?.level);
+                            const rawVal = e.target.value;
+                            const [pickedName, pickedLvlRaw] = rawVal.split('__LVL__');
+                            const pickedLevel = pickedLvlRaw as PostLevelType | undefined;
+                            setFormPost(pickedName);
+                            setFormPostLevel(pickedLevel);
+                            const matched = postsList.find(
+                              (p) =>
+                                p.name === pickedName &&
+                                (!pickedLevel || getPostLevel(p.name, p.level, p.isTaluka) === pickedLevel)
+                            );
+                            const needsTal =
+                              pickedLevel === 'taluka' ||
+                              isTalukaLevelPost(pickedName, matched?.isTaluka, matched?.level);
                             if (!needsTal) {
                               setFormTaluka('');
                             } else if (!formTaluka && formWorkingTaluka && formAvailableTalukas.includes(formWorkingTaluka)) {
@@ -3219,11 +3275,24 @@ export const AppointmentsTab: React.FC = () => {
                           }}
                           className="w-full p-2 border border-slate-300 rounded-md bg-white font-semibold focus:outline-none focus:border-[#193568]"
                         >
-                          {postsList.map((p, idx) => (
-                            <option key={`${p.name}_${idx}`} value={p.name}>
-                              {p.name} ({getPostLevelLabel(p.name, p.level, p.isTaluka)})
-                            </option>
-                          ))}
+                          {formPost &&
+                            !postsList.some(
+                              (p) =>
+                                `${p.name}__LVL__${getPostLevel(p.name, p.level, p.isTaluka)}` ===
+                                selectedPostOptionValue
+                            ) && (
+                              <option value={selectedPostOptionValue}>
+                                {formPost} ({getPostLevelLabel(formPost, formPostLevel)})
+                              </option>
+                            )}
+                          {postsList.map((p, idx) => {
+                            const optLvl = getPostLevel(p.name, p.level, p.isTaluka);
+                            return (
+                              <option key={`${p.name}_${optLvl}_${idx}`} value={`${p.name}__LVL__${optLvl}`}>
+                                {p.name} ({getPostLevelLabel(p.name, p.level, p.isTaluka)})
+                              </option>
+                            );
+                          })}
                         </select>
                       </div>
 

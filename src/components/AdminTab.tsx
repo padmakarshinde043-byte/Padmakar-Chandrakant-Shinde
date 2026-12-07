@@ -5025,6 +5025,18 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         const levelInput = ((form.elements.namedItem('newPostLevel') as HTMLSelectElement)?.value || 'district') as PostLevelType;
                         if (!nameInput) return;
                         const isTaluka = levelInput === 'taluka';
+                        const existingDup = postsList.find((p) => p.name.trim() === nameInput);
+                        if (existingDup) {
+                          const suggestion =
+                            isTaluka && !nameInput.includes('तालुका')
+                              ? ` तालुकास्तरासाठी नावापुढे 'तालुका' जोडा (उदा. 'तालुका ${nameInput}').`
+                              : ' कृपया वेगळे स्पष्ट नाव वापरा.';
+                          showAdminFeedback(
+                            `'${nameInput}' हे पद आधीपासून यादीत आहे.${suggestion}`,
+                            'error'
+                          );
+                          return;
+                        }
                         const updatedPosts: AppointedPostItem[] = [
                           ...postsList,
                           { name: nameInput, isTaluka, level: levelInput },
@@ -5099,18 +5111,33 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          if (!editingPostName.trim()) return;
+                                          const trimmedName = editingPostName.trim();
+                                          if (!trimmedName) return;
                                           const lvl = (editingPostLevel || 'district') as PostLevelType;
+                                          const duplicateAtOtherIdx = postsList.find(
+                                            (item, i) => i !== idx && item.name.trim() === trimmedName
+                                          );
+                                          if (duplicateAtOtherIdx) {
+                                            const suggestion =
+                                              lvl === 'taluka' && !trimmedName.includes('तालुका')
+                                                ? ` तालुकास्तरासाठी 'तालुका ${trimmedName}' असे नाव द्या.`
+                                                : ' कृपया वेगळे नाव द्या.';
+                                            showAdminFeedback(
+                                              `'${trimmedName}' हे पद आधीपासून यादीत आहे.${suggestion}`,
+                                              'error'
+                                            );
+                                            return;
+                                          }
                                           const arr = [...postsList];
                                           arr[idx] = {
-                                            name: editingPostName.trim(),
+                                            name: trimmedName,
                                             isTaluka: lvl === 'taluka',
                                             level: lvl,
                                           };
                                           setPostsList(arr);
                                           setEditingPostIndex(null);
                                           setHasUnsavedPostChanges(true);
-                                          showAdminFeedback(`Updated '${editingPostName.trim()}'. Click Save Changes to persist.`, 'success');
+                                          showAdminFeedback(`Updated '${trimmedName}'. Click Save Changes to persist.`, 'success');
                                         }}
                                         className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg flex items-center gap-1 cursor-pointer"
                                         title="Apply change"

@@ -9,7 +9,14 @@ import {
   formatSequentialMemberNumber,
   normalizeOfficialCadre,
 } from '../data/mahasanghData';
-import { OfficialMember, AppointedPostItem, DEFAULT_APPOINTED_POSTS, SUPER_ADMIN_PASSWORD, DEFAULT_DISTRICT_PASSWORD } from '../data/rkMaharashtraData';
+import {
+  OfficialMember,
+  AppointedPostItem,
+  DEFAULT_APPOINTED_POSTS,
+  SUPER_ADMIN_PASSWORD,
+  DEFAULT_DISTRICT_PASSWORD,
+  normalizeAppointedPostsList,
+} from '../data/rkMaharashtraData';
 import { hashPassword, verifyPassword } from '../utils/serverAuth';
 import {
   DEFAULT_COUNTER_BASELINE,
@@ -1964,7 +1971,7 @@ export async function mysqlListAppointedPosts(): Promise<AppointedPostItem[]> {
     const pool = getMysqlPool();
     const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM `appointed_posts` ORDER BY `sort_order` ASC');
     if (!rows.length) return DEFAULT_APPOINTED_POSTS;
-    return rows.map((r) => {
+    const rawPosts: AppointedPostItem[] = rows.map((r) => {
       const rowLevel = String(r.level || '').trim() as AppointedPostItem['level'];
       if (r.extra_json) {
         try {
@@ -1983,15 +1990,25 @@ export async function mysqlListAppointedPosts(): Promise<AppointedPostItem[]> {
         ...(rowLevel ? { level: rowLevel } : {}),
       };
     });
+
+    const { items: normalizedPosts, changed } = normalizeAppointedPostsList(rawPosts);
+    if (changed && normalizedPosts.length > 0) {
+      // Persist cleaned taluka women wing post names back to HostKarle MySQL automatically
+      mysqlSetAppointedPosts(normalizedPosts).catch((err) => {
+        console.warn('[MySQL] Failed to auto-persist normalized appointed_posts:', err);
+      });
+    }
+    return normalizedPosts;
   });
 }
 
 export async function mysqlSetAppointedPosts(posts: AppointedPostItem[]): Promise<void> {
+  const { items: cleanedPosts } = normalizeAppointedPostsList(posts);
   const nowIso = new Date().toISOString();
   await withMysqlTransaction(async (conn) => {
     await conn.execute('DELETE FROM `appointed_posts`');
-    for (let i = 0; i < posts.length; i++) {
-      const p = posts[i];
+    for (let i = 0; i < cleanedPosts.length; i++) {
+      const p = cleanedPosts[i];
       const level = p.level || (p.isTaluka ? 'taluka' : 'district');
       const normalized: AppointedPostItem = {
         name: String(p.name || '').trim(),

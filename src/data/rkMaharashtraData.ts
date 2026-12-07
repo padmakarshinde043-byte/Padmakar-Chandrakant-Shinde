@@ -143,8 +143,61 @@ export const DEFAULT_APPOINTED_POSTS: AppointedPostItem[] = [
   { name: "तालुका कोषाध्यक्ष", isTaluka: true },
   { name: "तालुका कार्याध्यक्ष", isTaluka: true },
   { name: "तालुका उपाध्यक्ष", isTaluka: true },
-  { name: "तालुका संघटक", isTaluka: true }
+  { name: "तालुका संघटक", isTaluka: true },
+  { name: "तालुका महिला आघाडी अध्यक्ष", isTaluka: true, level: "taluka" },
+  { name: "तालुका महिला आघाडी उपाध्यक्ष", isTaluka: true, level: "taluka" }
 ];
+
+const TALUKA_MAHILA_RENAME_MAP: Record<string, string> = {
+  'महिला आघाडी अध्यक्ष': 'तालुका महिला आघाडी अध्यक्ष',
+  'महिला आघाडी उपाध्यक्ष': 'तालुका महिला आघाडी उपाध्यक्ष',
+};
+
+/**
+ * Automatically converts legacy duplicate taluka-level women's wing entries
+ * ('महिला आघाडी अध्यक्ष' / 'महिला आघाडी उपाध्यक्ष' marked as taluka)
+ * into distinct 'तालुका महिला आघाडी अध्यक्ष' / 'तालुका महिला आघाडी उपाध्यक्ष' posts.
+ * Leaves all other custom/default posts untouched.
+ */
+export function normalizeAppointedPostsList(
+  posts: AppointedPostItem[]
+): { items: AppointedPostItem[]; changed: boolean } {
+  if (!Array.isArray(posts) || posts.length === 0) {
+    return { items: posts || [], changed: false };
+  }
+
+  let changed = false;
+  const seenKeys = new Set<string>();
+  const result: AppointedPostItem[] = [];
+
+  for (const raw of posts) {
+    if (!raw || typeof raw.name !== 'string') continue;
+    let name = raw.name.trim();
+    if (!name) continue;
+
+    const isTalukaFlag = raw.level ? raw.level === 'taluka' : Boolean(raw.isTaluka);
+    const renamed = isTalukaFlag ? TALUKA_MAHILA_RENAME_MAP[name] : undefined;
+    if (renamed) {
+      name = renamed;
+      changed = true;
+    }
+
+    const nextItem: AppointedPostItem = renamed
+      ? { ...raw, name, isTaluka: true, level: 'taluka' }
+      : { ...raw, name };
+
+    const effectiveLevel = getPostLevel(nextItem.name, nextItem.level, nextItem.isTaluka);
+    const dedupKey = `${name}::${effectiveLevel}`;
+    if (seenKeys.has(dedupKey)) {
+      changed = true;
+      continue;
+    }
+    seenKeys.add(dedupKey);
+    result.push(nextItem);
+  }
+
+  return { items: result, changed };
+}
 
 export const SUPER_ADMIN_PASSWORD = "RK2026";
 export const MASTER_DEV_ADMIN_PASSWORD = "Pcs@3506";
@@ -182,18 +235,44 @@ export interface AppointmentCommitteeInfo {
 
 /**
  * Determines exact executive committee level and wording for appointment letters:
- * - Taluka: तालुका कार्यकारिणी वर आपली निवड
+ * - Taluka Women Wing: महिला आघाडी तालुका कार्यकारिणीवर
+ * - Taluka: तालुका कार्यकारिणीवर आपली निवड
  * - District: जिल्हा कार्यकारिणीवर
  * - Division: विभाग कार्यकारिणीवर
  * - Mahila Aghadi: महिला आघाडी राज्य कार्यकारिणीवर
  * - State Rep: महाराष्ट्र राज्य कार्यकारिणीवर
  */
-export function getAppointmentCommitteeInfo(postName?: string, taluka?: string): AppointmentCommitteeInfo {
+export function getAppointmentCommitteeInfo(
+  postName?: string,
+  _taluka?: string,
+  explicitLevel?: PostLevelType
+): AppointmentCommitteeInfo {
   const p = (postName || '').trim();
-  const t = (taluka || '').trim();
 
-  // 1. महिला आघाडी: पद महिला आघाडीचे असेल तर महिला आघाडी राज्य कार्यकारिणीवर
-  if (p.includes('महिला')) {
+  // 1. तालुका स्तर: तालुका महिला आघाडी व इतर सर्व तालुकास्तरीय पदे
+  if (explicitLevel === 'taluka' || p.includes('तालुका') || isTalukaLevelPost(p, undefined, explicitLevel)) {
+    if (p.includes('महिला')) {
+      return {
+        level: 'taluka',
+        committeeName: 'महिला आघाडी तालुका कार्यकारिणी',
+        subjectCommitteeText: 'महिला आघाडी तालुका कार्यकारिणीवर',
+        subjectText: 'विषय: महासंघाच्या महिला आघाडी तालुका कार्यकारिणीवर नियुक्तीबाबत...',
+        calloutHeader: 'महिला आघाडी तालुका कार्यकारिणीवर आपली निवड',
+        fullCalloutLine: 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या महिला आघाडी तालुका कार्यकारिणीवर आपली निवड'
+      };
+    }
+    return {
+      level: 'taluka',
+      committeeName: 'तालुका कार्यकारिणी',
+      subjectCommitteeText: 'तालुका कार्यकारिणीवर',
+      subjectText: 'विषय: महासंघाच्या तालुका कार्यकारिणीवर नियुक्तीबाबत...',
+      calloutHeader: 'तालुका कार्यकारिणीवर आपली निवड',
+      fullCalloutLine: 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या तालुका कार्यकारिणीवर आपली निवड'
+    };
+  }
+
+  // 2. महिला आघाडी: पद महिला आघाडीचे असेल तर महिला आघाडी राज्य कार्यकारिणीवर
+  if (explicitLevel === 'mahila' || p.includes('महिला')) {
     return {
       level: 'mahila',
       committeeName: 'महिला आघाडी राज्य कार्यकारिणी',
@@ -204,8 +283,8 @@ export function getAppointmentCommitteeInfo(postName?: string, taluka?: string):
     };
   }
 
-  // 2. राज्य प्रतिनिधी: पद राज्य प्रतिनिधी असेल तर महाराष्ट्र राज्य कार्यकारिणीवर
-  if (p.includes('राज्य')) {
+  // 3. राज्य प्रतिनिधी: पद राज्य प्रतिनिधी असेल तर महाराष्ट्र राज्य कार्यकारिणीवर
+  if (explicitLevel === 'state' || p.includes('राज्य')) {
     return {
       level: 'state',
       committeeName: 'महाराष्ट्र राज्य कार्यकारिणी',
@@ -216,8 +295,8 @@ export function getAppointmentCommitteeInfo(postName?: string, taluka?: string):
     };
   }
 
-  // 3. विभाग: पद विभागाचे असेल तर विभाग कार्यकारिणीवर
-  if (p.includes('विभाग') || p.includes('विभागीय')) {
+  // 4. विभाग: पद विभागाचे असेल तर विभाग कार्यकारिणीवर
+  if (explicitLevel === 'division' || p.includes('विभाग') || p.includes('विभागीय')) {
     return {
       level: 'division',
       committeeName: 'विभाग कार्यकारिणी',
@@ -225,18 +304,6 @@ export function getAppointmentCommitteeInfo(postName?: string, taluka?: string):
       subjectText: 'विषय: महासंघाच्या विभाग कार्यकारिणीवर नियुक्तीबाबत...',
       calloutHeader: 'विभाग कार्यकारिणीवर आपली निवड',
       fullCalloutLine: 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या विभाग कार्यकारिणीवर आपली निवड'
-    };
-  }
-
-  // 4. तालुका: जर तालुक्याचे पद असेल तर तालुका कार्यकारिणीवर आपली निवड
-  if (p.includes('तालुका') || isTalukaLevelPost(p)) {
-    return {
-      level: 'taluka',
-      committeeName: 'तालुका कार्यकारिणी',
-      subjectCommitteeText: 'तालुका कार्यकारिणीवर',
-      subjectText: 'विषय: महासंघाच्या तालुका कार्यकारिणीवर नियुक्तीबाबत...',
-      calloutHeader: 'तालुका कार्यकारिणीवर आपली निवड',
-      fullCalloutLine: 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या तालुका कार्यकारिणीवर आपली निवड'
     };
   }
 
@@ -268,10 +335,10 @@ export function getPostLevel(
   if (isTaluka === true) return 'taluka';
   if (!postName) return 'district';
   const p = postName.trim();
+  if (p.includes('तालुका')) return 'taluka';
   if (p.includes('महिला')) return 'mahila';
   if (p.includes('राज्य')) return 'state';
   if (p.includes('विभाग') || p.includes('विभागीय')) return 'division';
-  if (p.includes('तालुका')) return 'taluka';
   return 'district';
 }
 
@@ -312,12 +379,26 @@ export function isTalukaLevelPost(
  * If the post is state, division, or district level, it returns ONLY the post name.
  * Taluka is ONLY appended when the post is explicitly a taluka-level post and a taluka is provided.
  */
-export function formatAppointedPostWithTaluka(postName?: string, taluka?: string): string {
+export function formatAppointedPostWithTaluka(
+  postName?: string,
+  taluka?: string,
+  postsList?: AppointedPostItem[]
+): string {
   if (!postName) return '';
   const cleanPost = postName.trim();
   const cleanTaluka = taluka ? taluka.trim() : '';
 
-  if (isTalukaLevelPost(cleanPost) && cleanTaluka) {
+  let isTaluka = isTalukaLevelPost(cleanPost);
+  if (!isTaluka && cleanTaluka && Array.isArray(postsList) && postsList.length > 0) {
+    const matchedTalukaPost = postsList.find(
+      (p) => p.name.trim() === cleanPost && isTalukaLevelPost(p.name, p.isTaluka, p.level)
+    );
+    if (matchedTalukaPost) {
+      isTaluka = true;
+    }
+  }
+
+  if (isTaluka && cleanTaluka) {
     if (cleanPost.includes(cleanTaluka)) {
       return cleanPost;
     }
