@@ -5975,9 +5975,22 @@ async function startServer() {
 
   if (!useViteDev) {
     const distIndexPath = path.resolve(process.cwd(), 'dist', 'index.html');
-    const cachedDistIndexHtml = fs.existsSync(distIndexPath)
-      ? fs.readFileSync(distIndexPath, 'utf8')
-      : null;
+    let cachedDistIndexHtml: string | null = null;
+    let cachedDistIndexMtime = 0;
+
+    const readFreshDistIndexHtml = (): string | null => {
+      try {
+        if (!fs.existsSync(distIndexPath)) return null;
+        const stat = fs.statSync(distIndexPath);
+        if (!cachedDistIndexHtml || stat.mtimeMs !== cachedDistIndexMtime) {
+          cachedDistIndexHtml = fs.readFileSync(distIndexPath, 'utf8');
+          cachedDistIndexMtime = stat.mtimeMs;
+        }
+        return cachedDistIndexHtml;
+      } catch {
+        return cachedDistIndexHtml;
+      }
+    };
 
     app.use(
       express.static(path.resolve(process.cwd(), 'dist'), {
@@ -6002,10 +6015,16 @@ async function startServer() {
     );
     app.use((req, res, next) => {
       if (req.method === 'GET' && !req.path.startsWith('/api')) {
+        // Never serve index.html for missing hashed Vite JS/CSS asset chunks (causes MIME/dynamic import errors)
+        if (
+          req.path.startsWith('/assets/') ||
+          /\.(?:js|mjs|css|map|wasm)$/i.test(req.path)
+        ) {
+          res.setHeader('Cache-Control', 'no-store');
+          return res.status(404).type('text/plain').send('Asset not found');
+        }
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        const baseHtml =
-          cachedDistIndexHtml ??
-          (fs.existsSync(distIndexPath) ? fs.readFileSync(distIndexPath, 'utf8') : null);
+        const baseHtml = readFreshDistIndexHtml();
         if (baseHtml) {
           const seoHtml = applyRouteSeoToHtml(baseHtml, req.path);
           res.setHeader('Content-Type', 'text/html; charset=utf-8');

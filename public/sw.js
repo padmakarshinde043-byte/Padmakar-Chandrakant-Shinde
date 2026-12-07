@@ -1,7 +1,5 @@
-const CACHE_NAME = 'mahasangh-pwa-cache-v32';
+const CACHE_NAME = 'mahasangh-pwa-cache-v33';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
   '/logo.png',
   '/logo-opt.webp',
   '/president.jpg',
@@ -43,8 +41,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache manifest requests
-  if (url.pathname.includes('manifest')) {
+  // Never intercept manifest, service worker, or hashed Vite JS/CSS chunks (/assets/)
+  // Letting the browser handle /assets/ directly avoids stale chunk hash errors after new deployments.
+  if (
+    url.pathname.includes('manifest') ||
+    url.pathname === '/sw.js' ||
+    url.pathname.startsWith('/assets/') ||
+    url.pathname.match(/\.(js|mjs|css|map)$/i)
+  ) {
     return;
   }
 
@@ -75,24 +79,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For navigation and App shell: Stale-while-revalidate with offline fallback
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const responseClone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
-          });
-        }
-        return networkResponse;
-      }).catch(() => {
-        return cachedResponse || caches.match('/');
-      });
-
-      return cachedResponse || fetchPromise;
-    })
-  );
+  // For HTML page navigations: ALWAYS Network-First so newly deployed index.html is picked up immediately
+  if (event.request.mode === 'navigate' || (event.request.headers.get('accept') || '').includes('text/html')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put('/index.html', responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request).then((r) => r || caches.match('/index.html')))
+    );
+    return;
+  }
 });
 
 // =========================================================================
