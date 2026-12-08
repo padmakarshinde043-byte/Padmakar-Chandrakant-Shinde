@@ -461,8 +461,9 @@ export async function renderUnifiedAppointmentLetterPdf(params: {
   serialNo: number;
   template: AppointmentLetterTemplateConfig;
   todayStr?: string;
+  maxSizeKb?: number;
 }): Promise<GeneratedAppointmentPdfResult> {
-  const { member, serialNo, template, todayStr } = params;
+  const { member, serialNo, template, todayStr, maxSizeKb = 390 } = params;
   const serialPadded = String(Math.max(1, serialNo || 1)).padStart(2, '0');
   const cfg = sanitizeAppointmentLetterTemplate(template);
 
@@ -524,13 +525,37 @@ export async function renderUnifiedAppointmentLetterPdf(params: {
       )
     );
 
-    const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
-      import('jspdf'),
-      import('html2canvas'),
-    ]);
+    let jsPDF: any;
+    let html2canvas: any;
+    try {
+      const [jspdfMod, html2canvasMod] = await Promise.all([
+        import('jspdf'),
+        import('html2canvas'),
+      ]);
+      jsPDF = jspdfMod.jsPDF;
+      html2canvas = html2canvasMod.default;
+    } catch (importErr: any) {
+      const errMsg = String(importErr?.message || importErr || '');
+      if (
+        /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk .* failed/i.test(
+          errMsg
+        )
+      ) {
+        try {
+          const key = 'mahasangh_chunk_reload_ts';
+          const lastTs = Number(sessionStorage.getItem(key) || '0');
+          if (Date.now() - lastTs >= 15000) {
+            sessionStorage.setItem(key, String(Date.now()));
+            window.location.reload();
+          }
+        } catch {}
+        throw new Error('वेबसाइट नवीन आवृत्तीसह अपडेट झाली आहे. कृपया पेज एकदा रिफ्रेश करून पुन्हा प्रयत्न करा.');
+      }
+      throw importErr;
+    }
 
     const canvas = await html2canvas(wrapper.firstElementChild as HTMLElement, {
-      scale: 1.75,
+      scale: 1.65,
       useCORS: true,
       allowTaint: false,
       backgroundColor: '#ffffff',
@@ -545,18 +570,45 @@ export async function renderUnifiedAppointmentLetterPdf(params: {
       logging: false,
     });
 
-    const pdf = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
-      compress: true,
-    });
+    const buildPdfArrayBuffer = (srcCanvas: HTMLCanvasElement, jpegQuality: number): ArrayBuffer => {
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
+      });
+      const imgData = srcCanvas.toDataURL('image/jpeg', jpegQuality);
+      pdf.addImage(imgData, 'JPEG', 0, 0, A4_MM_WIDTH, A4_MM_HEIGHT, undefined, 'FAST');
+      return pdf.output('arraybuffer');
+    };
 
-    // Balanced quality for crisp Devanagari print while staying ~400KB-950KB
-    const imgData = canvas.toDataURL('image/jpeg', 0.86);
-    pdf.addImage(imgData, 'JPEG', 0, 0, A4_MM_WIDTH, A4_MM_HEIGHT, undefined, 'FAST');
+    // Adaptive quality tuning to guarantee crisp color print within 200-400 KB
+    const maxTargetBytes = Math.max(200, maxSizeKb) * 1024;
+    const qualitySteps = [0.82, 0.74, 0.66, 0.58, 0.50, 0.44];
+    let arrayBuf = buildPdfArrayBuffer(canvas, qualitySteps[0]);
+    for (let qIdx = 1; qIdx < qualitySteps.length && arrayBuf.byteLength > maxTargetBytes; qIdx++) {
+      arrayBuf = buildPdfArrayBuffer(canvas, qualitySteps[qIdx]);
+    }
 
-    const arrayBuf = pdf.output('arraybuffer');
+    // If background photo is unusually heavy and still > maxTargetBytes, downscale slightly once at crisp quality
+    if (arrayBuf.byteLength > maxTargetBytes) {
+      const scaledCanvas = document.createElement('canvas');
+      scaledCanvas.width = Math.round(canvas.width * 0.84);
+      scaledCanvas.height = Math.round(canvas.height * 0.84);
+      const ctx = scaledCanvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, scaledCanvas.width, scaledCanvas.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(canvas, 0, 0, scaledCanvas.width, scaledCanvas.height);
+        for (const q of [0.72, 0.62, 0.52]) {
+          arrayBuf = buildPdfArrayBuffer(scaledCanvas, q);
+          if (arrayBuf.byteLength <= maxTargetBytes) break;
+        }
+      }
+    }
+
     const blob = new Blob([arrayBuf], { type: 'application/pdf' });
     const bytes = new Uint8Array(arrayBuf);
     let binary = '';

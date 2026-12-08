@@ -262,10 +262,12 @@ interface EmailConfig {
   pass: string;
   from: string;
   enabled: boolean;
+  brevoApiKey?: string;
+  resendApiKey?: string;
 }
 
 function loadEmailConfig(): EmailConfig {
-  let fileCfg: Partial<EmailConfig> = {};
+  let fileCfg: Partial<EmailConfig> & Record<string, any> = {};
   try {
     if (fs.existsSync(EMAIL_CONFIG_FILE)) {
       fileCfg = JSON.parse(fs.readFileSync(EMAIL_CONFIG_FILE, 'utf-8'));
@@ -295,9 +297,21 @@ function loadEmailConfig(): EmailConfig {
       user ||
       'contact@mahasangh.in'
   ).trim();
-  const enabled = Boolean(host && user && pass);
+  const brevoApiKey = String(
+    process.env.BREVO_API_KEY ||
+      fileCfg.brevoApiKey ||
+      fileCfg.BREVO_API_KEY ||
+      ''
+  ).trim();
+  const resendApiKey = String(
+    process.env.RESEND_API_KEY ||
+      fileCfg.resendApiKey ||
+      fileCfg.RESEND_API_KEY ||
+      ''
+  ).trim();
+  const enabled = Boolean(brevoApiKey || resendApiKey || (host && user && pass));
 
-  return { host, port, user, pass, from, enabled };
+  return { host, port, user, pass, from, enabled, brevoApiKey, resendApiKey };
 }
 
 interface ContactMailboxConfig {
@@ -593,9 +607,11 @@ async function sendViaTransactionalApiIfConfigured(params: {
   subject: string;
   html: string;
   text: string;
+  brevoApiKey?: string;
+  resendApiKey?: string;
   attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
 }): Promise<{ handled: boolean; sent: boolean; transport?: 'brevo' | 'resend'; messageId?: string; reason?: string }> {
-  const brevoKey = String(process.env.BREVO_API_KEY || '').trim();
+  const brevoKey = String(params.brevoApiKey || process.env.BREVO_API_KEY || '').trim();
   if (brevoKey) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -646,7 +662,7 @@ async function sendViaTransactionalApiIfConfigured(params: {
     }
   }
 
-  const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+  const resendKey = String(params.resendApiKey || process.env.RESEND_API_KEY || '').trim();
   if (resendKey) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -722,7 +738,7 @@ async function sendMembershipEmail(params: {
 
   const fromName = 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ';
 
-  // Prefer Dedicated Transactional Email API (Brevo / Resend) if configured via env vars for 99.9% Primary Inbox deliverability
+  // Prefer Dedicated Transactional Email API (Brevo / Resend) if configured via env vars or email-config.json
   const apiRes = await sendViaTransactionalApiIfConfigured({
     fromEmail: emailCfg.from || 'contact@mahasangh.in',
     fromName,
@@ -730,6 +746,8 @@ async function sendMembershipEmail(params: {
     subject: params.subject,
     html: params.html,
     text: plainText,
+    brevoApiKey: emailCfg.brevoApiKey,
+    resendApiKey: emailCfg.resendApiKey,
     attachments: params.attachments,
   });
   if (apiRes.handled) {
@@ -743,22 +761,39 @@ async function sendMembershipEmail(params: {
     return { sent: false, reason: 'SMTP not configured' };
   }
 
-  const hosts = getContactMailHostCandidates(emailCfg.host);
+  const isLocalHostKarleSmtp = /mahasangh\.in$|hostkarle\.in$/i.test(emailCfg.host);
+  const hosts = isLocalHostKarleSmtp
+    ? getContactMailHostCandidates(emailCfg.host)
+    : [emailCfg.host];
   let lastErr: any = null;
 
   for (const hostCandidate of hosts) {
     const transporter = getPooledSmtpTransport(hostCandidate, emailCfg);
 
     try {
+      const recipientAddr = params.to.trim();
       const info = await transporter.sendMail({
-        from: `"${fromName}" <${emailCfg.from}>`,
+        from: { name: fromName, address: emailCfg.from },
         replyTo: emailCfg.from,
-        to: params.to.trim(),
+        envelope: {
+          from: emailCfg.from,
+          to: recipientAddr,
+        },
+        to: recipientAddr,
         subject: params.subject,
         text: plainText,
         html: params.html,
         attachments: params.attachments,
       });
+
+      const rejectedList = Array.isArray(info?.rejected) ? info.rejected : [];
+      const acceptedList = Array.isArray(info?.accepted) ? info.accepted : [];
+      if (rejectedList.length > 0 || acceptedList.length === 0) {
+        throw new Error(
+          `SMTP सर्व्हरने ईमेल नाकारला (${info?.response || rejectedList.join(', ') || 'No accepted recipients'})`
+        );
+      }
+
       return { sent: true, transport: 'smtp_pool', messageId: info?.messageId };
     } catch (err: any) {
       lastErr = err;
@@ -4424,80 +4459,43 @@ app.post('/api/appointment-letter/update-email', requireSuperAdmin, async (req, 
   }
 });
 
-function buildAppointmentLetterEmailPayload(params: {
+function buildGeneralBroadcastEmailPayload(params: {
   official: OfficialMember;
-  serialNo: number;
-  publicOrigin: string;
-  customSubject?: string;
-  customMessage?: string;
-  hasPdfAttachment?: boolean;
+  customSubject: string;
+  customMessage: string;
 }) {
-  const { official, serialNo, publicOrigin, customSubject, customMessage, hasPdfAttachment } = params;
-  const serialPadded = String(serialNo).padStart(2, '0');
+  const { official, customSubject, customMessage } = params;
   const fullName = formatOfficialFullName(official as any);
   const displayPost = formatAppointedPostWithTaluka(official.appointedPost, official.taluka);
   const districtName = normalizeDistrictCanonical(official.district || '');
 
-  const portalToken = createAppointmentPortalToken(String(official.id));
-  const portalUrl = `${publicOrigin}/appointment-letter?token=${encodeURIComponent(portalToken)}`;
-  const directDownloadUrl = `${portalUrl}&download=1`;
-
-  const subject =
-    customSubject ||
-    `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ`;
-
-  const formattedCustomHtml = customMessage
-    ? `<div style="margin: 16px 0; padding: 14px 16px; background: #fffdf7; border: 1px solid #e7d5a8; border-radius: 6px; font-size: 14px; line-height: 1.75; color: #1e293b; white-space: pre-line;">${escapeEmailHtml(
-        customMessage
-      )}</div>`
-    : '';
-
-  const introLine = hasPdfAttachment
-    ? 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या वतीने आपली अधिकृत नियुक्ती करण्यात आली आहे. आपले स्वाक्षरीयुक्त A4 नियुक्तीपत्र या ईमेलसोबत PDF स्वरूपात संलग्न केले असून खालील सुरक्षित लिंकवरूनही कधीही डाऊनलोड करता येईल.'
-    : 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या वतीने आपली अधिकृत नियुक्ती करण्यात आली आहे. आपले स्वाक्षरीयुक्त अधिकृत A4 नियुक्तीपत्र खालील सुरक्षित लिंकवर क्लिक करून तत्काळ पाहू व PDF स्वरूपात डाऊनलोड करू शकता.';
+  const subject = customSubject.trim();
+  const safeSubject = escapeEmailHtml(subject);
+  const safeMessage = escapeEmailHtml(customMessage.trim());
 
   const html = `
       <div style="font-family: 'Noto Sans Devanagari', Arial, sans-serif; max-width: 640px; margin: 0 auto; background: #f8fafc; padding: 20px;">
         <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden;">
           <div style="background: #193568; color: #ffffff; padding: 20px 24px; border-bottom: 3px solid #b8860b; text-align: center;">
             <div style="font-size: 12px; letter-spacing: 0.5px; color: #fde68a; font-weight: 700;">महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ</div>
-            <h1 style="margin: 6px 0 0 0; font-size: 20px; font-weight: 700; color: #ffffff;">॥ नियुक्तीपत्र ॥</h1>
+            <h1 style="margin: 6px 0 0 0; font-size: 19px; font-weight: 700; color: #ffffff;">${safeSubject}</h1>
           </div>
 
-          <div style="padding: 24px; color: #0f172a; font-size: 14px; line-height: 1.75;">
-            <p style="margin: 0 0 12px 0; font-weight: 700; color: #193568; font-size: 16px;">
-              मा. ${escapeEmailHtml(fullName)}, हार्दिक अभिनंदन!
+          <div style="padding: 24px; color: #0f172a; font-size: 14px; line-height: 1.8;">
+            <p style="margin: 0 0 10px 0; font-weight: 700; color: #193568; font-size: 15px;">
+              मा. ${escapeEmailHtml(fullName)}, सप्रेम नमस्कार!
             </p>
-            <p style="margin: 0 0 14px 0;">
-              ${introLine}
-            </p>
-
-            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-left: 4px solid #193568; border-radius: 6px; padding: 14px 16px; margin: 16px 0;">
-              <div style="margin-bottom: 6px;"><strong>नियुक्ती पत्र क्र.:</strong> MS/2026/${escapeEmailHtml(serialPadded)}</div>
-              <div style="margin-bottom: 6px;"><strong>नियुक्त पद:</strong> <span style="color: #851216; font-weight: 700;">${escapeEmailHtml(displayPost)}</span></div>
-              <div style="margin-bottom: 0;"><strong>जिल्हा:</strong> ${escapeEmailHtml(districtName)}</div>
+            <div style="margin: 0 0 16px 0; font-size: 12px; color: #475569;">
+              ${escapeEmailHtml(displayPost)}${districtName ? ` • जिल्हा ${escapeEmailHtml(districtName)}` : ''}
             </div>
 
-            ${formattedCustomHtml}
+            <div style="margin: 14px 0; padding: 16px 18px; background: #fffdf7; border: 1px solid #e2e8f0; border-left: 4px solid #193568; border-radius: 6px; font-size: 14px; line-height: 1.85; color: #0f172a; white-space: pre-line;">${safeMessage}</div>
 
-            <div style="text-align: center; margin: 22px 0 18px 0;">
-              <a href="${escapeEmailHtml(directDownloadUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #df6b16; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; padding: 13px 26px; border-radius: 6px; border: 1px solid #b45309; margin-bottom: 10px;">
-                थेट A4 PDF नियुक्तीपत्र डाऊनलोड करा
-              </a>
-              <br />
-              <a href="${escapeEmailHtml(portalUrl)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #193568; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13px; padding: 10px 20px; border-radius: 6px; border: 1px solid #b8860b;">
-                पोर्टलवर नियुक्तीपत्र पहा व प्रिंट करा
-              </a>
-              <div style="margin-top: 10px; font-size: 12px; color: #64748b;">
-                वरील बटण न उघडल्यास ही लिंक ब्राउझरमध्ये उघडा:<br />
-                <a href="${escapeEmailHtml(portalUrl)}" style="color: #193568; word-break: break-all;">${escapeEmailHtml(portalUrl)}</a>
-              </div>
-            </div>
-
-            <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #334155;">
-              आपणास भावी संघटनात्मक वाटचालीस मनःपूर्वक शुभेच्छा!<br />
+            <div style="margin-top: 22px; padding-top: 14px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #334155;">
+              आपला नम्र,<br />
               <strong style="color: #851216;">श्री. राजेंद्र शिवाजी खैरनार</strong><br />
-              संस्थापक राज्याध्यक्ष, महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ
+              संस्थापक राज्याध्यक्ष, महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ<br />
+              <span style="font-size: 12px; color: #64748b;">अधिकृत पोर्टल: https://mahasangh.in</span>
             </div>
           </div>
         </div>
@@ -4505,29 +4503,24 @@ function buildAppointmentLetterEmailPayload(params: {
     `;
 
   const plainText = [
-    `महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ — नियुक्तीपत्र`,
-    `मा. ${fullName}, हार्दिक अभिनंदन!`,
-    `नियुक्ती पत्र क्र.: MS/2026/${serialPadded}`,
-    `पद: ${displayPost} (${districtName})`,
-    customMessage || '',
-    `थेट A4 PDF डाऊनलोड लिंक: ${directDownloadUrl}`,
-    `पोर्टलवर नियुक्तीपत्र पाहण्यासाठी लिंक: ${portalUrl}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+    `महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ`,
+    `विषय: ${subject}`,
+    `मा. ${fullName} (${displayPost}${districtName ? `, जिल्हा ${districtName}` : ''}), सप्रेम नमस्कार!`,
+    customMessage.trim(),
+    `—\nश्री. राजेंद्र शिवाजी खैरनार\nसंस्थापक राज्याध्यक्ष, महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ\nhttps://mahasangh.in`,
+  ].join('\n\n');
 
-  return { subject, html, plainText, portalUrl, directDownloadUrl, serialPadded };
+  return { subject, html, plainText };
 }
 
+// General custom-matter email to a single official from contact@mahasangh.in (unlinked from appointment letters)
 app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, res) => {
   try {
     const officialId = String(req.body?.officialId || '').trim();
     const recipientEmail = String(req.body?.recipientEmail || '').trim();
     const customSubject = String(req.body?.subject || '').trim().slice(0, 240);
-    const customMessage = String(req.body?.customMessage || '').trim().slice(0, 3000);
+    const customMessage = String(req.body?.customMessage || '').trim().slice(0, 6000);
     const resendReason = String(req.body?.resendReason || '').trim().slice(0, 300);
-    const pdfBase64 = String(req.body?.pdfBase64 || '').trim();
-    const rawFileName = String(req.body?.pdfFileName || '').trim();
 
     if (!officialId || officialId.length > 128) {
       return res.status(400).json({ status: 'error', message: 'पदाधिकारी आयडी आवश्यक आहे.' });
@@ -4535,20 +4528,11 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
     if (!isRealMemberEmail(recipientEmail)) {
       return res.status(400).json({ status: 'error', message: 'प्राप्तकर्त्याचा ईमेल पत्ता वैध नाही.' });
     }
-
-    // PDF attachment is OPTIONAL: link-only dispatch is default for instant delivery & low hosting load
-    let pdfBuffer: Buffer | null = null;
-    if (pdfBase64) {
-      if (pdfBase64.length > 5_200_000) {
-        return res.status(400).json({
-          status: 'error',
-          message: 'PDF संलग्नकाचा आकार 3.5 MB पेक्षा कमी असावा.',
-        });
-      }
-      pdfBuffer = Buffer.from(pdfBase64, 'base64');
-      if (pdfBuffer.length < 100 || pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
-        return res.status(400).json({ status: 'error', message: 'अवैध PDF फाईल फॉरमॅट.' });
-      }
+    if (!customSubject) {
+      return res.status(400).json({ status: 'error', message: 'कृपया ईमेलचा विषय (Subject) प्रविष्ट करा.' });
+    }
+    if (!customMessage) {
+      return res.status(400).json({ status: 'error', message: 'कृपया पाठवायचा मजकूर (Message) प्रविष्ट करा.' });
     }
 
     const officials = isMysqlActive() ? await mysqlListOfficials() : [...mockOfficials];
@@ -4559,27 +4543,17 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
 
     const serialMap = buildStatewideSerialMap(officials);
     const serialNo = serialMap.get(officialId) || 1;
-    const publicOrigin = resolvePublicBaseOrigin(req);
 
-    const { subject, html, plainText, portalUrl, serialPadded } = buildAppointmentLetterEmailPayload({
+    const { subject, html, plainText } = buildGeneralBroadcastEmailPayload({
       official,
-      serialNo,
-      publicOrigin,
       customSubject,
       customMessage,
-      hasPdfAttachment: Boolean(pdfBuffer),
     });
-
-    const safeFileName = (
-      rawFileName.replace(/[^a-zA-Z0-9._\-\u0900-\u097F]/g, '_') ||
-      `Appointment_Letter_MS_2026_${serialPadded}.pdf`
-    ).endsWith('.pdf')
-      ? rawFileName.replace(/[^a-zA-Z0-9._\-\u0900-\u097F]/g, '_')
-      : `Appointment_Letter_MS_2026_${serialPadded}.pdf`;
 
     const logs = await loadAppointmentEmailLogsUnified();
     const existingLog = logs[officialId];
     const nowIso = new Date().toISOString();
+    const logLabel = resendReason || customSubject.slice(0, 120);
 
     try {
       const sendRes = await sendMembershipEmail({
@@ -4587,17 +4561,6 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
         subject,
         html,
         text: plainText,
-        ...(pdfBuffer
-          ? {
-              attachments: [
-                {
-                  filename: safeFileName,
-                  content: pdfBuffer,
-                  contentType: 'application/pdf',
-                },
-              ],
-            }
-          : {}),
       });
 
       if (!sendRes.sent) {
@@ -4607,13 +4570,12 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
           email: recipientEmail,
           sendCount: existingLog?.sendCount || 0,
           lastStatus: 'failed' as const,
-          lastReason: resendReason || existingLog?.lastReason,
+          lastReason: logLabel || existingLog?.lastReason,
           lastError: failReason,
           serialNo,
-          portalUrl,
           history: [
             ...(existingLog?.history || []).slice(-9),
-            { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: resendReason || undefined, error: failReason },
+            { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: logLabel || undefined, error: failReason },
           ],
         };
         logs[officialId] = updatedFail;
@@ -4626,13 +4588,12 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
         email: recipientEmail,
         sendCount: (existingLog?.sendCount || 0) + 1,
         lastStatus: 'sent' as const,
-        lastReason: resendReason || existingLog?.lastReason,
+        lastReason: logLabel || existingLog?.lastReason,
         lastError: undefined,
         serialNo,
-        portalUrl,
         history: [
           ...(existingLog?.history || []).slice(-9),
-          { sentAt: nowIso, email: recipientEmail, status: 'sent' as const, reason: resendReason || undefined },
+          { sentAt: nowIso, email: recipientEmail, status: 'sent' as const, reason: logLabel || undefined },
         ],
       };
       logs[officialId] = updatedSuccess;
@@ -4641,7 +4602,6 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
       res.json({
         status: 'success',
         log: updatedSuccess,
-        portalUrl,
         transport: sendRes.transport || 'smtp_pool',
       });
     } catch (smtpErr: any) {
@@ -4651,13 +4611,12 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
         email: recipientEmail,
         sendCount: existingLog?.sendCount || 0,
         lastStatus: 'failed' as const,
-        lastReason: resendReason || existingLog?.lastReason,
+        lastReason: logLabel || existingLog?.lastReason,
         lastError: errMsg,
         serialNo,
-        portalUrl,
         history: [
           ...(existingLog?.history || []).slice(-9),
-          { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: resendReason || undefined, error: errMsg },
+          { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: logLabel || undefined, error: errMsg },
         ],
       };
       logs[officialId] = updatedFail;
@@ -4669,7 +4628,7 @@ app.post('/api/appointment-letter/send-email', requireSuperAdmin, async (req, re
   }
 });
 
-// Fast, zero-attachment chunked bulk dispatch endpoint: 1 DB read + pooled SMTP/API + 1 DB write per batch
+// Fast chunked general broadcast email endpoint: 1 DB read + pooled SMTP/API + 1 DB write per batch (no appointment letters)
 app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res) => {
   try {
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
@@ -4677,8 +4636,16 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
       return res.status(400).json({ status: 'error', message: 'पाठवण्यासाठी किमान एक पदाधिकारी आवश्यक आहे.' });
     }
     const items = rawItems.slice(0, 25); // Safe bounded chunk size to avoid HostKarle proxy timeout
-    const sharedMessage = String(req.body?.customMessage || '').trim().slice(0, 3000);
+    const sharedSubject = String(req.body?.subject || '').trim().slice(0, 240);
+    const sharedMessage = String(req.body?.customMessage || '').trim().slice(0, 6000);
     const sharedResendReason = String(req.body?.resendReason || '').trim().slice(0, 300);
+
+    if (!sharedSubject && !items.some((entry: any) => String(entry?.subject || '').trim())) {
+      return res.status(400).json({ status: 'error', message: 'कृपया ईमेलचा विषय (Subject) प्रविष्ट करा.' });
+    }
+    if (!sharedMessage && !items.some((entry: any) => String(entry?.customMessage || '').trim())) {
+      return res.status(400).json({ status: 'error', message: 'कृपया पाठवायचा मजकूर (Message) प्रविष्ट करा.' });
+    }
 
     // Single DB read for officials + email logs for the whole batch
     const [officials, logs] = await Promise.all([
@@ -4691,7 +4658,6 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
       if (o && o.id) officialById.set(String(o.id), o);
     }
     const serialMap = buildStatewideSerialMap(officials);
-    const publicOrigin = resolvePublicBaseOrigin(req);
 
     const results: Array<{ officialId: string; ok: boolean; error?: string; log?: any }> = [];
     let succeeded = 0;
@@ -4703,13 +4669,18 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
       const entry = items[i] || {};
       const officialId = String(entry.officialId || '').trim();
       const recipientEmail = String(entry.recipientEmail || '').trim();
-      const itemSubject = String(entry.subject || '').trim().slice(0, 240);
-      const itemMessage = String(entry.customMessage ?? sharedMessage).trim().slice(0, 3000);
+      const itemSubject = String(entry.subject ?? sharedSubject).trim().slice(0, 240);
+      const itemMessage = String(entry.customMessage ?? sharedMessage).trim().slice(0, 6000);
       const itemResendReason = String(entry.resendReason ?? sharedResendReason).trim().slice(0, 300);
 
       if (!officialId || !isRealMemberEmail(recipientEmail)) {
         failed += 1;
         results.push({ officialId, ok: false, error: 'प्राप्तकर्त्याचा ईमेल पत्ता वैध नाही.' });
+        continue;
+      }
+      if (!itemSubject || !itemMessage) {
+        failed += 1;
+        results.push({ officialId, ok: false, error: 'ईमेलचा विषय व मजकूर आवश्यक आहे.' });
         continue;
       }
 
@@ -4721,17 +4692,15 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
       }
 
       const serialNo = serialMap.get(officialId) || 1;
-      const { subject, html, plainText, portalUrl } = buildAppointmentLetterEmailPayload({
+      const { subject, html, plainText } = buildGeneralBroadcastEmailPayload({
         official,
-        serialNo,
-        publicOrigin,
         customSubject: itemSubject,
         customMessage: itemMessage,
-        hasPdfAttachment: false,
       });
 
       const existingLog = logs[officialId];
       const nowIso = new Date().toISOString();
+      const logLabel = itemResendReason || itemSubject.slice(0, 120);
 
       try {
         const sendRes = await sendMembershipEmail({
@@ -4750,13 +4719,12 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
             email: recipientEmail,
             sendCount: existingLog?.sendCount || 0,
             lastStatus: 'failed' as const,
-            lastReason: itemResendReason || existingLog?.lastReason,
+            lastReason: logLabel || existingLog?.lastReason,
             lastError: failReason,
             serialNo,
-            portalUrl,
             history: [
               ...(existingLog?.history || []).slice(-9),
-              { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: itemResendReason || undefined, error: failReason },
+              { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: logLabel || undefined, error: failReason },
             ],
           };
           logs[officialId] = updatedFail;
@@ -4769,13 +4737,12 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
             email: recipientEmail,
             sendCount: (existingLog?.sendCount || 0) + 1,
             lastStatus: 'sent' as const,
-            lastReason: itemResendReason || existingLog?.lastReason,
+            lastReason: logLabel || existingLog?.lastReason,
             lastError: undefined,
             serialNo,
-            portalUrl,
             history: [
               ...(existingLog?.history || []).slice(-9),
-              { sentAt: nowIso, email: recipientEmail, status: 'sent' as const, reason: itemResendReason || undefined },
+              { sentAt: nowIso, email: recipientEmail, status: 'sent' as const, reason: logLabel || undefined },
             ],
           };
           logs[officialId] = updatedSuccess;
@@ -4790,13 +4757,12 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
           email: recipientEmail,
           sendCount: existingLog?.sendCount || 0,
           lastStatus: 'failed' as const,
-          lastReason: itemResendReason || existingLog?.lastReason,
+          lastReason: logLabel || existingLog?.lastReason,
           lastError: errMsg,
           serialNo,
-          portalUrl,
           history: [
             ...(existingLog?.history || []).slice(-9),
-            { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: itemResendReason || undefined, error: errMsg },
+            { sentAt: nowIso, email: recipientEmail, status: 'failed' as const, reason: logLabel || undefined, error: errMsg },
           ],
         };
         logs[officialId] = updatedFail;
@@ -4825,6 +4791,267 @@ app.post('/api/appointment-letter/send-bulk', requireSuperAdmin, async (req, res
     });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'बॅच ईमेल प्रेषणात सर्व्हर त्रुटी आली.' });
+  }
+});
+
+// Rate limiter for public self-service appointment letter email verification (protects against email guessing)
+const selfAppointmentDownloadRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkSelfAppointmentRateLimit(key: string, maxRequests = 15, windowMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  if (selfAppointmentDownloadRateMap.size > 4000) {
+    for (const [k, v] of selfAppointmentDownloadRateMap.entries()) {
+      if (v.resetAt <= now) selfAppointmentDownloadRateMap.delete(k);
+    }
+  }
+  const existing = selfAppointmentDownloadRateMap.get(key);
+  if (!existing || existing.resetAt <= now) {
+    selfAppointmentDownloadRateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (existing.count >= maxRequests) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+async function resolveOfficialSelfDownloadContext(mobile10: string) {
+  const [officials, applications, overrides] = await Promise.all([
+    isMysqlActive() ? mysqlListOfficials() : Promise.resolve([...mockOfficials]),
+    isMysqlActive() ? mysqlListApplicationsAdminLite(false).catch(() => []) : Promise.resolve([]),
+    loadAppointmentEmailOverridesUnified(),
+  ]);
+
+  const matchedOfficials = officials.filter((o) => normalizePhoneLast10(o.mobile) === mobile10);
+  const serialMap = buildStatewideSerialMap(officials);
+
+  let official: OfficialMember | null = null;
+  let serialNo = 1;
+
+  if (matchedOfficials.length > 0) {
+    // Prefer most recently updated official record if multiple exist for same mobile
+    official = matchedOfficials.sort((a, b) =>
+      String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    )[0];
+    serialNo = serialMap.get(String(official.id || '')) || 1;
+  } else if (isMysqlActive()) {
+    // Fallback: check state / women / divisional / district leaders table so every listed official works seamlessly
+    const leaders = await mysqlListLeaders().catch(() => []);
+    const leaderIdx = leaders.findIndex((l: any) => normalizePhoneLast10(l?.phone) === mobile10);
+    if (leaderIdx >= 0) {
+      const leader: any = leaders[leaderIdx];
+      const rawName = String(leader.name || '').trim();
+      const salMatch = rawName.match(/^(श्री\.|सौ\.|श्रीमती|कु\.|डॉ\.)\s*(.*)$/);
+      const salutation = (salMatch ? salMatch[1] : 'श्री.') as OfficialMember['salutation'];
+      const strippedName = (salMatch ? salMatch[2] : rawName).trim();
+      const parts = strippedName.split(/\s+/).filter(Boolean);
+      const firstName = parts[0] || strippedName;
+      const lastName = parts.length > 1 ? parts[parts.length - 1] : '';
+      const middleName = parts.length > 2 ? parts.slice(1, -1).join(' ') : '';
+      official = {
+        id: `leader_${String(leader.id || leaderIdx + 1)}`,
+        salutation,
+        firstName,
+        middleName,
+        lastName,
+        district: normalizeDistrictCanonical(String(leader.district || 'महाराष्ट्र राज्य')),
+        taluka: '',
+        currentCadre: 'केंद्रप्रमुख',
+        workingPlace: '',
+        appointedPost: String(leader.role || leader.post || 'पदाधिकारी').trim(),
+        mobile: mobile10,
+        appointedDate: '',
+        updatedAt: '',
+      } as OfficialMember;
+      serialNo = officials.length + leaderIdx + 1;
+    }
+  }
+
+  if (!official) {
+    return null;
+  }
+
+  const officialId = String(official.id || '');
+  const canonicalDistrict = normalizeDistrictCanonical(official.district || '');
+  const fullName = formatOfficialFullName(official as any);
+  const normName = normalizeNameLookupKey(fullName);
+
+  const validEmailsLower = new Set<string>();
+  const matchingAppIdsWithoutRealEmail: string[] = [];
+
+  const overrideEntry = overrides[officialId];
+  if (overrideEntry && isRealMemberEmail(overrideEntry.email)) {
+    validEmailsLower.add(overrideEntry.email.trim().toLowerCase());
+  }
+
+  const directOfficialEmail = String((official as any).email || '').trim();
+  if (isRealMemberEmail(directOfficialEmail)) {
+    validEmailsLower.add(directOfficialEmail.toLowerCase());
+  }
+
+  for (const appRow of applications) {
+    const appPhone10 = normalizePhoneLast10((appRow as any).phone || (appRow as any).mobile);
+    const appNormName = normalizeNameLookupKey((appRow as any).fullName);
+    const appNormDist = normalizeDistrictCanonical((appRow as any).district);
+
+    const isMobileMatch = appPhone10.length === 10 && appPhone10 === mobile10;
+    const isNameDistrictMatch = Boolean(normName && canonicalDistrict && appNormName === normName && appNormDist === canonicalDistrict);
+    if (!isMobileMatch && !isNameDistrictMatch) continue;
+
+    const appEmail = String((appRow as any).email || '').trim();
+    if (isRealMemberEmail(appEmail)) {
+      validEmailsLower.add(appEmail.toLowerCase());
+    } else if (isMobileMatch && (appRow as any).id) {
+      matchingAppIdsWithoutRealEmail.push(String((appRow as any).id));
+    }
+  }
+
+  return {
+    official,
+    officialId,
+    canonicalDistrict,
+    fullName,
+    serialNo,
+    validEmailsLower,
+    matchingAppIdsWithoutRealEmail,
+    overrides,
+  };
+}
+
+// Step 1 of self-service download: check if mobile belongs to an official and whether a registered email exists (NEVER exposes the email)
+app.post('/api/appointment-letter/self-check', async (req, res) => {
+  try {
+    const mobile10 = normalizePhoneLast10(String(req.body?.mobile || ''));
+    if (mobile10.length !== 10) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkSelfAppointmentRateLimit(`check:${clientIp}`, 30, 15 * 60 * 1000)) {
+      return res.status(429).json({
+        status: 'error',
+        message: 'अनेक वेळा प्रयत्न झाल्यामुळे काही मिनिटांनंतर पुन्हा प्रयत्न करा.',
+      });
+    }
+
+    const ctx = await resolveOfficialSelfDownloadContext(mobile10);
+    if (!ctx) {
+      return res.status(404).json({
+        status: 'error',
+        found: false,
+        message: 'या मोबाईल क्रमांकावर कोणतीही पदाधिकारी नियुक्ती नोंद आढळली नाही.',
+      });
+    }
+
+    res.json({
+      status: 'success',
+      found: true,
+      hasRegisteredEmail: ctx.validEmailsLower.size > 0,
+      officialName: ctx.fullName,
+      appointedPost: formatAppointedPostWithTaluka(ctx.official.appointedPost, ctx.official.taluka),
+      district: ctx.canonicalDistrict,
+      serialNo: ctx.serialNo,
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'पदाधिकारी तपशील तपासताना त्रुटी आली.' });
+  }
+});
+
+// Step 2 of self-service download: verify registered email (or save new email if none exists in system) and return appointment letter payload
+app.post('/api/appointment-letter/self-download', async (req, res) => {
+  try {
+    const mobile10 = normalizePhoneLast10(String(req.body?.mobile || ''));
+    const rawEmail = String(req.body?.email || '').trim();
+    const submittedEmailLower = rawEmail.toLowerCase();
+
+    if (mobile10.length !== 10) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
+    }
+    if (!rawEmail || rawEmail.length > 254 || !isRealMemberEmail(rawEmail)) {
+      return res.status(400).json({
+        status: 'error',
+        code: 'INVALID_EMAIL',
+        message: 'कृपया वैध ईमेल आयडी प्रविष्ट करा (उदा. yourname@gmail.com).',
+      });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkSelfAppointmentRateLimit(`dl:${clientIp}:${mobile10}`, 15, 15 * 60 * 1000)) {
+      return res.status(429).json({
+        status: 'error',
+        code: 'RATE_LIMITED',
+        message: 'अनेक चुकीचे प्रयत्न झाल्यामुळे कृपया १५ मिनिटांनंतर पुन्हा प्रयत्न करा.',
+      });
+    }
+
+    const ctx = await resolveOfficialSelfDownloadContext(mobile10);
+    if (!ctx) {
+      return res.status(404).json({
+        status: 'error',
+        code: 'NOT_FOUND',
+        message: 'या मोबाईल क्रमांकावर पदाधिकारी नियुक्ती नोंद आढळली नाही.',
+      });
+    }
+
+    let emailUpdated = false;
+    if (ctx.validEmailsLower.size > 0) {
+      // Registered email exists -> require exact (case-insensitive) verification
+      if (!ctx.validEmailsLower.has(submittedEmailLower)) {
+        return res.status(403).json({
+          status: 'error',
+          code: 'EMAIL_MISMATCH',
+          message: 'आपण टाकलेला ईमेल आयडी आपल्या नोंदणीकृत ईमेलशी जुळत नाही. कृपया सदस्यत्व फॉर्म भरताना दिलेला अचूक ईमेल आयडी प्रविष्ट करा.',
+        });
+      }
+    } else {
+      // No email in system for this official -> save new email into system (overrides + membership application if email was empty/placeholder)
+      const nowIso = new Date().toISOString();
+      ctx.overrides[ctx.officialId] = {
+        email: rawEmail,
+        updatedAt: nowIso,
+        updatedBy: 'self_service_official',
+      };
+      await saveAppointmentEmailOverridesUnified(ctx.overrides);
+
+      if (isMysqlActive() && ctx.matchingAppIdsWithoutRealEmail.length > 0) {
+        for (const appId of ctx.matchingAppIdsWithoutRealEmail) {
+          try {
+            await mysqlUpdateApplication(appId, { email: rawEmail });
+          } catch (updateErr) {
+            console.warn('[SelfDownload] Failed syncing new email to application:', appId, updateErr);
+          }
+        }
+      }
+      emailUpdated = true;
+    }
+
+    const template = await loadAppointmentLetterTemplateUnified();
+    const { official, serialNo } = ctx;
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      status: 'success',
+      emailUpdated,
+      serialNo,
+      template,
+      official: {
+        id: official.id,
+        salutation: official.salutation || 'श्री.',
+        firstName: official.firstName || '',
+        middleName: official.middleName || '',
+        lastName: official.lastName || '',
+        district: normalizeDistrictCanonical(official.district || ''),
+        taluka: official.taluka || '',
+        currentCadre: official.currentCadre || 'केंद्रप्रमुख',
+        workingPlace: official.workingPlace || '',
+        appointedPost: official.appointedPost || '',
+        appointedDate: official.appointedDate || '',
+        updatedAt: official.updatedAt || '',
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'नियुक्तीपत्र तयार करताना सर्व्हर त्रुटी आली.' });
   }
 });
 

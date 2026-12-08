@@ -83,8 +83,8 @@ interface AdminAppointmentLetterStudioPanelProps {
 
 type EditorSectionKey = 'visibility' | 'assets' | 'typography' | 'content';
 
-const DEFAULT_EMAIL_GREETING_MESSAGE =
-  'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघाच्या वतीने आपल्या या गौरवपूर्ण नियुक्तीबद्दल मनःपूर्वक अभिनंदन! आपले स्वाक्षरीयुक्त A4 नियुक्तीपत्र या ईमेलसोबत PDF स्वरूपात जोडले आहे तसेच खालील सुरक्षित पोर्टल लिंकवरूनही आपण ते कधीही डाऊनलोड करू शकता.';
+const DEFAULT_GENERAL_EMAIL_SUBJECT = '';
+const DEFAULT_GENERAL_EMAIL_MESSAGE = '';
 
 const isValidEmailAddress = (email?: string | null): boolean => {
   const clean = String(email || '').trim();
@@ -146,21 +146,22 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     useState<DispatchOfficialItem | null>(null);
   const [isDownloadingOfficialPdf, setIsDownloadingOfficialPdf] = useState(false);
 
-  // Single email compose modal
+  // Single email compose modal (General Broadcast - unlinked from appointment letters)
   const [singleEmailModalItem, setSingleEmailModalItem] =
     useState<DispatchOfficialItem | null>(null);
   const [singleRecipientEmail, setSingleRecipientEmail] = useState('');
-  const [singleSubject, setSingleSubject] = useState('');
-  const [singleMessage, setSingleMessage] = useState(DEFAULT_EMAIL_GREETING_MESSAGE);
+  const [singleSubject, setSingleSubject] = useState(DEFAULT_GENERAL_EMAIL_SUBJECT);
+  const [singleMessage, setSingleMessage] = useState(DEFAULT_GENERAL_EMAIL_MESSAGE);
   const [singleResendReason, setSingleResendReason] = useState('');
   const [isSendingSingleEmail, setIsSendingSingleEmail] = useState(false);
 
-  // Bulk email modal + live throttled queue
+  // Bulk email modal + live throttled queue (General Broadcast - unlinked from appointment letters)
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkModalMode, setBulkModalMode] = useState<'district' | 'selected'>('district');
-  const [bulkMessage, setBulkMessage] = useState(DEFAULT_EMAIL_GREETING_MESSAGE);
+  const [bulkSubject, setBulkSubject] = useState(DEFAULT_GENERAL_EMAIL_SUBJECT);
+  const [bulkMessage, setBulkMessage] = useState(DEFAULT_GENERAL_EMAIL_MESSAGE);
   const [bulkResendReason, setBulkResendReason] = useState('');
-  const [bulkSkipAlreadySent, setBulkSkipAlreadySent] = useState(true);
+  const [bulkSkipAlreadySent, setBulkSkipAlreadySent] = useState(false);
   const [isBulkSending, setIsBulkSending] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{
     total: number;
@@ -495,28 +496,23 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     }
   };
 
-  const openSingleEmailModal = (item: DispatchOfficialItem) => {
-    const fullName = formatOfficialFullName(item);
-    const serialPadded = String(item.serialNo || 1).padStart(2, '0');
+  const openSingleEmailModal = (item: DispatchOfficialItem, prefilledEmail?: string) => {
     setSingleEmailModalItem(item);
-    setSingleRecipientEmail(item.resolvedEmail || '');
-    setSingleSubject(
-      `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`
-    );
-    setSingleMessage(DEFAULT_EMAIL_GREETING_MESSAGE);
+    setSingleRecipientEmail(prefilledEmail ?? item.resolvedEmail ?? '');
+    setSingleSubject(bulkSubject || '');
+    setSingleMessage(bulkMessage || '');
     setSingleResendReason('');
   };
 
   const sendEmailForSingleItem = async (params: {
     item: DispatchOfficialItem;
     recipientEmail: string;
-    subject?: string;
-    customMessage?: string;
+    subject: string;
+    customMessage: string;
     resendReason?: string;
   }): Promise<{ ok: boolean; error?: string; log?: DispatchLogEntry }> => {
     const { item, recipientEmail, subject, customMessage, resendReason } = params;
 
-    // Fast link-only dispatch: zero heavy PDF attachment, instant download link on mahasangh.in
     const res = await fetch('/api/appointment-letter/send-email', {
       method: 'POST',
       credentials: 'include',
@@ -527,8 +523,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       body: JSON.stringify({
         officialId: item.id,
         recipientEmail: recipientEmail.trim(),
-        subject: subject?.trim() || '',
-        customMessage: customMessage?.trim() || '',
+        subject: subject.trim(),
+        customMessage: customMessage.trim(),
         resendReason: resendReason?.trim() || '',
       }),
     });
@@ -552,7 +548,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       subject?: string;
       resendReason?: string;
     }>;
-    customMessage?: string;
+    subject: string;
+    customMessage: string;
     resendReason?: string;
   }): Promise<{
     results: Array<{ officialId: string; ok: boolean; error?: string; log?: DispatchLogEntry }>;
@@ -567,7 +564,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       },
       body: JSON.stringify({
         items: params.entries,
-        customMessage: params.customMessage?.trim() || '',
+        subject: params.subject.trim(),
+        customMessage: params.customMessage.trim(),
         resendReason: params.resendReason?.trim() || '',
       }),
     });
@@ -593,11 +591,12 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       onFeedback('कृपया वैध प्राप्तकर्ता ईमेल पत्ता प्रविष्ट करा.', 'error');
       return;
     }
-    const alreadySent =
-      singleEmailModalItem.dispatchLog?.lastStatus === 'sent' &&
-      (singleEmailModalItem.dispatchLog?.sendCount || 0) > 0;
-    if (alreadySent && !singleResendReason.trim()) {
-      onFeedback('हा ईमेल आधीच पाठवला आहे. पुन्हा पाठवण्यासाठी कृपया कारण नमूद करा.', 'error');
+    if (!singleSubject.trim()) {
+      onFeedback('कृपया ईमेलचा विषय (Subject) प्रविष्ट करा.', 'error');
+      return;
+    }
+    if (!singleMessage.trim()) {
+      onFeedback('कृपया पाठवायचा मजकूर (Message) प्रविष्ट करा.', 'error');
       return;
     }
 
@@ -634,7 +633,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       }
 
       onFeedback(
-        `'${formatOfficialFullName(singleEmailModalItem)}' यांना तत्काळ PDF डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल '${cleanRecipient}' वर पाठवला!`,
+        `'${formatOfficialFullName(singleEmailModalItem)}' यांना '${cleanRecipient}' वर ईमेल यशस्वीरित्या पाठवला!`,
         'success'
       );
       setSingleEmailModalItem(null);
@@ -687,34 +686,35 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     try {
       if (draft !== item.resolvedEmail) {
         await persistEmailOverride(item.id, draft);
+        setQuickEmailDrafts((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        await loadDispatchListFromServer(true);
       }
-      const serialPadded = String(item.serialNo || 1).padStart(2, '0');
+
+      // If no shared subject/message drafted yet, open the compose modal pre-filled with the saved email
+      if (!bulkSubject.trim() || !bulkMessage.trim()) {
+        openSingleEmailModal({ ...item, resolvedEmail: draft }, draft);
+        return;
+      }
+
       const fullName = formatOfficialFullName(item);
       const res = await sendEmailForSingleItem({
         item,
         recipientEmail: draft,
-        subject: `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`,
-        customMessage: bulkMessage || DEFAULT_EMAIL_GREETING_MESSAGE,
-        resendReason:
-          item.dispatchLog?.lastStatus === 'failed'
-            ? 'अयशस्वी ईमेल दुरुस्त करून पुन्हा पाठवला'
-            : '',
+        subject: bulkSubject.trim(),
+        customMessage: bulkMessage.trim(),
+        resendReason: bulkResendReason,
       });
       if (!res.ok) {
         onFeedback(res.error || 'ईमेल प्रेषण अयशस्वी झाले.', 'error');
         await loadDispatchListFromServer(true);
         return;
       }
-      setQuickEmailDrafts((prev) => {
-        const next = { ...prev };
-        delete next[item.id];
-        return next;
-      });
       await loadDispatchListFromServer(true);
-      onFeedback(
-        `'${fullName}' यांना '${draft}' वर तत्काळ PDF डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल पाठवला!`,
-        'success'
-      );
+      onFeedback(`'${fullName}' यांना '${draft}' वर ईमेल यशस्वीरित्या पाठवला!`, 'success');
     } catch (err: any) {
       onFeedback('ईमेल पाठवताना त्रुटी: ' + (err?.message || ''), 'error');
     } finally {
@@ -738,6 +738,27 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
   const handleQuickSaveAndSendAllEdited = async () => {
     if (quickEditedValidEntries.length === 0) {
       onFeedback('कृपया आधी किमान एका सदस्याचा वैध ईमेल पत्ता प्रविष्ट करा.', 'error');
+      return;
+    }
+
+    // Always persist all edited email addresses cleanly first
+    await Promise.all(
+      quickEditedValidEntries.map(({ item, email }) =>
+        persistEmailOverride(item.id, email).catch(() => {})
+      )
+    );
+    setQuickEmailDrafts((prev) => {
+      const next = { ...prev };
+      for (const { item } of quickEditedValidEntries) delete next[item.id];
+      return next;
+    });
+    await loadDispatchListFromServer(true);
+
+    if (!bulkSubject.trim() || !bulkMessage.trim()) {
+      onFeedback(
+        `${quickEditedValidEntries.length} पदाधिकाऱ्यांचे ईमेल पत्ते सेव्ह झाले! आता वरील 'ईमेल पाठवा' बटणावर क्लिक करून विषय व मजकूर लिहा.`,
+        'success'
+      );
       return;
     }
 
@@ -776,45 +797,24 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
         failedIds: [...failedIds],
       });
 
-      // Persist edited email overrides for this chunk first
-      await Promise.all(
-        chunk.map(({ item, email }) => persistEmailOverride(item.id, email).catch(() => {}))
-      );
-
       try {
         const chunkRes = await sendBulkEmailChunk({
-          entries: chunk.map(({ item, email }) => {
-            const fullName = formatOfficialFullName(item);
-            const serialPadded = String(item.serialNo || 1).padStart(2, '0');
-            return {
-              officialId: item.id,
-              recipientEmail: email,
-              subject: `नियुक्तीपत्र (MS/2026/${serialPadded}) — ${fullName} | महासंघ`,
-              resendReason:
-                item.dispatchLog?.lastStatus === 'failed'
-                  ? 'पेंडिंग / अयशस्वी ईमेल दुरुस्त करून पाठवला'
-                  : '',
-            };
-          }),
-          customMessage: bulkMessage || DEFAULT_EMAIL_GREETING_MESSAGE,
+          entries: chunk.map(({ item, email }) => ({
+            officialId: item.id,
+            recipientEmail: email,
+          })),
+          subject: bulkSubject.trim(),
+          customMessage: bulkMessage.trim(),
+          resendReason: bulkResendReason,
         });
 
-        const clearedIds: string[] = [];
         for (const r of chunkRes.results) {
           if (r.ok) {
             succeeded += 1;
-            clearedIds.push(r.officialId);
           } else {
             failed += 1;
             failedIds.push(r.officialId);
           }
-        }
-        if (clearedIds.length > 0) {
-          setQuickEmailDrafts((prev) => {
-            const next = { ...prev };
-            for (const id of clearedIds) delete next[id];
-            return next;
-          });
         }
       } catch {
         for (const { item } of chunk) {
@@ -839,7 +839,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
     if (failed === 0) {
       onFeedback(
-        `एडिट केलेल्या सर्व ${succeeded} पेंडिंग पदाधिकाऱ्यांना तत्काळ डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल पाठवले!`,
+        `एडिट केलेल्या सर्व ${succeeded} पदाधिकाऱ्यांना ईमेल यशस्वीरित्या पाठवले!`,
         'success'
       );
     } else {
@@ -857,9 +857,17 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
     const validTargets = targets.filter((item) => isValidEmailAddress(item.resolvedEmail));
     if (validTargets.length === 0) {
       onFeedback(
-        'पाठवण्यासाठी वैध ईमेल असलेले कोणतेही पात्र पदाधिकारी उपलब्ध नाहीत. खालील पेंडिंग यादीत ईमेल जोडून पाठवा.',
+        'पाठवण्यासाठी वैध ईमेल असलेले कोणतेही पात्र पदाधिकारी उपलब्ध नाहीत. खालील यादीत ईमेल जोडून पाठवा.',
         'error'
       );
+      return;
+    }
+    if (!bulkSubject.trim()) {
+      onFeedback('कृपया ईमेलचा विषय (Subject) प्रविष्ट करा.', 'error');
+      return;
+    }
+    if (!bulkMessage.trim()) {
+      onFeedback('कृपया पाठवायचा मजकूर (Message) प्रविष्ट करा.', 'error');
       return;
     }
     setShowBulkModal(false);
@@ -904,7 +912,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
             officialId: item.id,
             recipientEmail: item.resolvedEmail,
           })),
-          customMessage: bulkMessage,
+          subject: bulkSubject.trim(),
+          customMessage: bulkMessage.trim(),
           resendReason: bulkResendReason,
         });
 
@@ -957,7 +966,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
     if (failed === 0) {
       onFeedback(
-        `${succeeded} वैध ईमेलधारकांना तत्काळ डाऊनलोड लिंकसह नियुक्तीपत्र ईमेल यशस्वीरित्या पाठवले!${pendingSuffix}`,
+        `${succeeded} वैध ईमेलधारकांना सामान्य ईमेल यशस्वीरित्या पाठवले!${pendingSuffix}`,
         'success'
       );
     } else {
@@ -1017,7 +1026,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
               <span>३. एकत्रित नियुक्तीपत्र स्टुडिओ (A4 Live Studio)</span>
             </h4>
             <p className="text-xs text-slate-600 mt-0.5">
-              राज्याध्यक्ष अधिकृत डिझाइनवर आधारित एकच टेम्पलेट — सर्व बदल सजीव प्रिव्ह्यू, नमुना PDF, ईमेल PDF व पोर्टल लिंकवर एकसारखे लागू होतात.
+              राज्याध्यक्ष अधिकृत डिझाइनवर आधारित एकच टेम्पलेट — सर्व बदल सजीव प्रिव्ह्यू, नमुना PDF आणि &apos;अर्जाची स्थिती तपासा&apos; मधून पदाधिकाऱ्यांच्या स्व-डाऊनलोड नियुक्तीपत्रावर एकसारखे लागू होतात.
             </p>
           </div>
 
@@ -1621,10 +1630,10 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
           <div>
             <h4 className="text-base sm:text-lg font-bold flex items-center gap-2">
               <Mail className="w-5 h-5 text-[#efb24b] shrink-0" />
-              <span>४. जिल्हानिहाय नियुक्तीपत्र ईमेल वितरण प्रणाली (contact@mahasangh.in)</span>
+              <span>४. सर्वांना / निवडलेल्या पदाधिकाऱ्यांना सामान्य ईमेल पाठवा (contact@mahasangh.in)</span>
             </h4>
             <p className="text-xs text-slate-200 mt-0.5">
-              जिल्हाध्यक्ष लॉगिनद्वारे नोंदवलेले सर्व जिल्ह्यांतील पदाधिकारी, सदस्य अर्जातून जुळवलेले ईमेल पत्ते आणि अधिकृत PDF + पोर्टल लिंक ईमेल प्रेषण.
+              कोणताही संदेश, परिपत्रक किंवा सूचना जिल्हावार अथवा निवडक पदाधिकाऱ्यांना पाठवण्यासाठी स्वतंत्र ईमेल सुविधा (याचा नियुक्तीपत्राशी कोणताही संबंध नाही; पदाधिकारी स्वतः &apos;अर्जाची स्थिती तपासा&apos; मधून ईमेल पडताळणी करून नियुक्तीपत्र PDF डाऊनलोड करू शकतात).
             </p>
           </div>
 
@@ -1799,13 +1808,13 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                   setShowBulkModal(true);
                 }}
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors tabular-nums"
-                title="ईमेल नसलेले सदस्य पेंडिंग राहतील; सर्व वैध ईमेलधारकांना लगेच मेल जातील"
+                title="ईमेल नसलेले सदस्य पेंडिंग राहतील; सर्व वैध ईमेलधारकांना तुमचा संदेश लगेच जाईल"
               >
                 <Send className="w-3.5 h-3.5 text-[#efb24b]" />
                 <span>
                   {selectedDistrict === '__ALL__'
-                    ? `सर्व पात्र ईमेल पाठवा (${districtPendingValidCount > 0 ? districtPendingValidCount : districtValidEmailOfficials.length}/${districtScopedOfficials.length})`
-                    : `${selectedDistrict} जिल्हा ईमेल पाठवा (${districtPendingValidCount > 0 ? districtPendingValidCount : districtValidEmailOfficials.length}/${districtScopedOfficials.length})`}
+                    ? `सर्वांना ईमेल पाठवा (${districtValidEmailOfficials.length}/${districtScopedOfficials.length})`
+                    : `${selectedDistrict} जिल्हा सर्वांना ईमेल पाठवा (${districtValidEmailOfficials.length}/${districtScopedOfficials.length})`}
                 </span>
               </button>
             </div>
@@ -2360,7 +2369,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL 2: SINGLE OFFICIAL REAL SMTP EMAIL COMPOSER                     */}
+      {/* MODAL 2: SINGLE OFFICIAL GENERAL EMAIL COMPOSER                       */}
       {/* ===================================================================== */}
       {singleEmailModalItem && (
         <div
@@ -2372,7 +2381,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="font-bold text-base text-[#193568] flex items-center gap-2">
                 <Mail className="w-5 h-5 text-[#df6b16]" />
-                <span>नियुक्तीपत्र ईमेल प्रेषण (त्वरित PDF डाऊनलोड लिंक)</span>
+                <span>पदाधिकाऱ्याला सामान्य ईमेल पाठवा (contact@mahasangh.in)</span>
               </h3>
               <button
                 type="button"
@@ -2393,11 +2402,15 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                     singleEmailModalItem.appointedPost,
                     singleEmailModalItem.taluka
                   )}{' '}
-                  · {singleEmailModalItem.district} ·{' '}
-                  <span className="font-mono text-[#851216] font-bold">
-                    MS/2026/{String(singleEmailModalItem.serialNo || 1).padStart(2, '0')}
-                  </span>
+                  · {singleEmailModalItem.district}
                 </div>
+                {singleEmailModalItem.dispatchLog?.lastStatus === 'sent' &&
+                  (singleEmailModalItem.dispatchLog?.sendCount || 0) > 0 && (
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      मागील ईमेल: {singleEmailModalItem.dispatchLog.sentAt.slice(0, 10)} (एकूण{' '}
+                      {singleEmailModalItem.dispatchLog.sendCount} वेळा पाठवले)
+                    </div>
+                  )}
               </div>
 
               <div>
@@ -2415,50 +2428,32 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">
-                  ईमेल विषय (Subject):
+                  ईमेल विषय (Subject) <span className="text-rose-600">*</span>:
                 </label>
                 <input
                   type="text"
                   value={singleSubject}
                   onChange={(e) => setSingleSubject(e.target.value)}
+                  placeholder="उदा. राज्यस्तरीय बैठक सूचना / महत्त्वाचे परिपत्रक..."
                   className="w-full min-h-[40px] px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
                 />
               </div>
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">
-                  अभिनंदनपर संदेश (ईमेलमध्ये जोडला जाईल):
+                  पाठवायचा मजकूर (Message / Matter) <span className="text-rose-600">*</span>:
                 </label>
                 <textarea
-                  rows={4}
+                  rows={6}
                   value={singleMessage}
                   onChange={(e) => setSingleMessage(e.target.value)}
+                  placeholder="आपल्याला जो संदेश, सूचना किंवा मजकूर पाठवायचा आहे तो येथे लिहा..."
                   className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-xs leading-relaxed"
                 />
               </div>
 
-              {singleEmailModalItem.dispatchLog?.lastStatus === 'sent' &&
-                (singleEmailModalItem.dispatchLog?.sendCount || 0) > 0 && (
-                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-1.5">
-                    <div className="font-bold text-amber-900">
-                      हा ईमेल आधीच पाठवला आहे ({singleEmailModalItem.dispatchLog.sentAt.slice(0, 10)} ·{' '}
-                      {singleEmailModalItem.dispatchLog.sendCount} वेळा)
-                    </div>
-                    <label className="font-semibold text-amber-900 block">
-                      पुन्हा पाठवण्याचे कारण (आवश्यक):
-                    </label>
-                    <input
-                      type="text"
-                      value={singleResendReason}
-                      onChange={(e) => setSingleResendReason(e.target.value)}
-                      placeholder="उदा. ईमेल पत्ता अद्ययावत केला / टेम्पलेट दुरुस्त केले..."
-                      className="w-full min-h-[38px] px-2.5 py-1.5 bg-white border border-amber-300 rounded text-xs"
-                    />
-                  </div>
-                )}
-
-              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-emerald-950 text-[11px] leading-relaxed">
-                <strong>जलद प्रेषण (जड PDF अटॅचमेंटशिवाय):</strong> <code>contact@mahasangh.in</code> वरून हलका अधिकृत ईमेल व <strong>१-क्लिक थेट A4 PDF डाऊनलोड लिंक</strong> पाठवली जाईल. यामुळे ईमेल झटपट पोहोचतो आणि सर्व्हर/डेटाबेसवर कोणताही ताण पडत नाही.
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-[11px] leading-relaxed">
+                <strong>सामान्य ईमेल प्रेषण:</strong> <code>contact@mahasangh.in</code> वरून फक्त आपण वर लिहिलेला विषय व मजकूर पाठवला जाईल (यामध्ये नियुक्तीपत्र किंवा कोणतीही लिंक जोडली जाणार नाही).
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -2471,7 +2466,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                 </button>
                 <button
                   type="button"
-                  disabled={isSendingSingleEmail}
+                  disabled={isSendingSingleEmail || !singleSubject.trim() || !singleMessage.trim()}
                   onClick={handleConfirmSingleEmailSend}
                   className="min-h-[40px] px-5 py-2 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
@@ -2481,7 +2476,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                     <Send className="w-4 h-4 text-[#efb24b]" />
                   )}
                   <span>
-                    {isSendingSingleEmail ? 'ईमेल पाठवत आहे...' : 'जलद ईमेल व लिंक पाठवा'}
+                    {isSendingSingleEmail ? 'ईमेल पाठवत आहे...' : 'ईमेल पाठवा'}
                   </span>
                 </button>
               </div>
@@ -2491,7 +2486,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL 3: BULK DISTRICT EMAIL DISPATCH CONFIRMATION                    */}
+      {/* MODAL 3: BULK GENERAL EMAIL BROADCAST COMPOSER                        */}
       {/* ===================================================================== */}
       {showBulkModal && (
         <div
@@ -2506,9 +2501,9 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                 <span>
                   {bulkModalMode === 'district'
                     ? selectedDistrict === '__ALL__'
-                      ? 'सर्व जिल्ह्यांतील ईमेल प्रेषण पुष्टीकरण'
-                      : `${selectedDistrict} जिल्हा ईमेल प्रेषण पुष्टीकरण`
-                    : 'निवडलेल्या पदाधिकाऱ्यांना ईमेल प्रेषण पुष्टीकरण'}
+                      ? 'सर्व पदाधिकाऱ्यांना सामान्य ईमेल पाठवा'
+                      : `${selectedDistrict} जिल्हा पदाधिकाऱ्यांना सामान्य ईमेल पाठवा`
+                    : 'निवडलेल्या पदाधिकाऱ्यांना सामान्य ईमेल पाठवा'}
                 </span>
               </h3>
               <button
@@ -2545,13 +2540,13 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
               {bulkMissingOrInvalidOfficials.length > 0 && (
                 <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed">
                   <strong>नोंद:</strong> एकूण {bulkScopeOfficials.length} पैकी{' '}
-                  <strong>{bulkMissingOrInvalidOfficials.length}</strong> सदस्यांचा ईमेल आयडी नाही किंवा चुकीचा आहे. ते पेंडिंग यादीत सुरक्षित राहतील व उर्वरित{' '}
-                  <strong>{bulkEligibleTargets.length}</strong> वैध ईमेलधारकांना लगेच नियुक्तीपत्र पाठवले जाईल. पेंडिंग सदस्यांचे ईमेल तुम्ही नंतर कधीही एडिट करून पाठवू शकता.
+                  <strong>{bulkMissingOrInvalidOfficials.length}</strong> सदस्यांचा ईमेल आयडी नाही किंवा चुकीचा आहे. ते पेंडिंग राहतील व उर्वरित{' '}
+                  <strong>{bulkEligibleTargets.length}</strong> वैध ईमेलधारकांना लगेच हा संदेश पाठवला जाईल.
                 </div>
               )}
 
               {bulkAlreadySentCount > 0 && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
                   <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
                     <input
                       type="checkbox"
@@ -2560,35 +2555,40 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                       className="w-4 h-4 rounded accent-[#193568]"
                     />
                     <span>
-                      आधीच ईमेल पाठवलेले {bulkAlreadySentCount} पदाधिकारी वगळा (डुप्लिकेट टाळा)
+                      यापूर्वी ईमेल गेलेले {bulkAlreadySentCount} पदाधिकारी वगळा (ऐच्छिक)
                     </span>
                   </label>
-                  {!bulkSkipAlreadySent && (
-                    <input
-                      type="text"
-                      value={bulkResendReason}
-                      onChange={(e) => setBulkResendReason(e.target.value)}
-                      placeholder="पुन्हा पाठवण्याचे कारण नमूद करा..."
-                      className="w-full min-h-[38px] px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                    />
-                  )}
                 </div>
               )}
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">
-                  सर्वांसाठी अभिनंदनपर संदेश:
+                  ईमेल विषय (Subject) <span className="text-rose-600">*</span>:
+                </label>
+                <input
+                  type="text"
+                  value={bulkSubject}
+                  onChange={(e) => setBulkSubject(e.target.value)}
+                  placeholder="उदा. राज्यस्तरीय बैठक सूचना / महासंघ परिपत्रक..."
+                  className="w-full min-h-[40px] px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  सर्वांसाठी संदेश / मजकूर (Message / Matter) <span className="text-rose-600">*</span>:
                 </label>
                 <textarea
-                  rows={4}
+                  rows={6}
                   value={bulkMessage}
                   onChange={(e) => setBulkMessage(e.target.value)}
+                  placeholder="सर्व पदाधिकाऱ्यांना पाठवायचा संदेश, सूचना किंवा तपशील येथे लिहा..."
                   className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-xs leading-relaxed"
                 />
               </div>
 
-              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-emerald-950 text-[11px] leading-relaxed">
-                <strong>जलद बॅच प्रेषण (Link-Only Mode):</strong> जड PDF अटॅचमेंटऐवजी प्रत्येक पात्र पदाधिकाऱ्याला त्यांच्या नावाची सुरक्षित <strong>१-क्लिक A4 PDF डाऊनलोड लिंक</strong> १०-१० च्या जलद बॅचमध्ये पाठवली जाईल. यामुळे ईमेल अतिशय वेगाने जातात आणि होस्टिंग/डेटाबेसवर अत्यल्प ताण येतो.
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-[11px] leading-relaxed">
+                <strong>सामान्य सामूहिक ईमेल (contact@mahasangh.in):</strong> आपण वर लिहिलेला विषय व मजकूर १०-१० च्या जलद बॅचमध्ये सर्व पात्र पदाधिकाऱ्यांना पाठवला जाईल. याचा नियुक्तीपत्राशी कोणताही संबंध नाही.
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -2603,9 +2603,8 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                   type="button"
                   disabled={
                     bulkEligibleTargets.length === 0 ||
-                    (!bulkSkipAlreadySent &&
-                      bulkAlreadySentCount > 0 &&
-                      !bulkResendReason.trim())
+                    !bulkSubject.trim() ||
+                    !bulkMessage.trim()
                   }
                   onClick={() =>
                     runBulkSendQueue(
@@ -2616,7 +2615,7 @@ export const AdminAppointmentLetterStudioPanel: React.FC<
                   className="min-h-[40px] px-5 py-2 rounded-lg bg-[#193568] hover:bg-[#11254a] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
                 >
                   <Send className="w-4 h-4 text-[#efb24b]" />
-                  <span>{bulkEligibleTargets.length} वैध ईमेल पाठवा</span>
+                  <span>{bulkEligibleTargets.length} जणांना ईमेल पाठवा</span>
                 </button>
               </div>
             </div>

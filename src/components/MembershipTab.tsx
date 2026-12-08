@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   UserCheck, ShieldCheck, CheckCircle2, AlertCircle, Phone, Download, Search,
-  Upload, Image as ImageIcon, Check, ExternalLink, Mail, CreditCard, Crop, Award
+  Upload, Image as ImageIcon, Check, ExternalLink, Mail, CreditCard, Crop, Award, FileText, X
 } from 'lucide-react';
 import {
   ORG_DETAILS,
@@ -46,6 +46,11 @@ import {
 } from '../utils/memberChangeRequestLogic';
 import { PassportPhotoCropperModal } from './PassportPhotoCropperModal';
 import { MemberChangeRequestModal } from './MemberChangeRequestModal';
+import {
+  renderUnifiedAppointmentLetterPdf,
+  sanitizeAppointmentLetterTemplate,
+  triggerPdfBlobDownload,
+} from '../utils/appointmentLetterTemplate';
 
 interface MembershipTabProps {
   onAddApplication: (
@@ -127,6 +132,16 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
   const [isDownloadingOfficialCard, setIsDownloadingOfficialCard] = useState<boolean>(false);
   const [cardDownloadError, setCardDownloadError] = useState<string>('');
   const [isTrackingStatus, setIsTrackingStatus] = useState<boolean>(false);
+
+  // Self-service Appointment Letter PDF download (Email verification + missing-email registration)
+  const [letterPanelOpen, setLetterPanelOpen] = useState<boolean>(false);
+  const [letterTargetMobile, setLetterTargetMobile] = useState<string>('');
+  const [isCheckingLetterEmail, setIsCheckingLetterEmail] = useState<boolean>(false);
+  const [letterHasRegisteredEmail, setLetterHasRegisteredEmail] = useState<boolean | null>(null);
+  const [letterEmailInput, setLetterEmailInput] = useState<string>('');
+  const [letterEmailError, setLetterEmailError] = useState<string>('');
+  const [letterSuccessMsg, setLetterSuccessMsg] = useState<string>('');
+  const [isDownloadingLetterPdf, setIsDownloadingLetterPdf] = useState<boolean>(false);
   const [formAlert, setFormAlert] = useState<string>('');
   const [declarationAccepted, setDeclarationAccepted] = useState<boolean>(false);
   const [isRazorpayLoading, setIsRazorpayLoading] = useState<boolean>(false);
@@ -827,6 +842,11 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
     setIsTrackingStatus(true);
     setCardDownloadError('');
     setLastTrackedQuery(rawTrimmed);
+    setLetterPanelOpen(false);
+    setLetterHasRegisteredEmail(null);
+    setLetterEmailInput('');
+    setLetterEmailError('');
+    setLetterSuccessMsg('');
 
     try {
       const isExactIdentifierQuery =
@@ -927,6 +947,221 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
     } finally {
       setIsDownloadingOfficialCard(false);
     }
+  };
+
+  // Step 1: Open Self-Service Appointment Letter Panel & check whether official has a registered email
+  const handleOpenAppointmentLetterDownload = async (official: OfficialIdCardData) => {
+    const fallbackMemberPhone =
+      searchResult && searchResult !== 'not_found' ? searchResult.phone : '';
+    const rawMobile = official.phone || fallbackMemberPhone || lastTrackedQuery || '';
+    const mobile10 = toEnglishDigits(rawMobile).replace(/\D/g, '').slice(-10);
+
+    setLetterPanelOpen(true);
+    setLetterTargetMobile(mobile10);
+    setLetterEmailError('');
+    setLetterSuccessMsg('');
+    setLetterEmailInput('');
+
+    if (mobile10.length !== 10) {
+      setLetterHasRegisteredEmail(null);
+      setLetterEmailError('या नोंदीशी वैध १० अंकी मोबाईल क्रमांक जोडलेला नाही. कृपया मोबाईल क्रमांकाने शोध घ्या.');
+      return;
+    }
+
+    setIsCheckingLetterEmail(true);
+    try {
+      const res = await fetch('/api/appointment-letter/self-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: mobile10 }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.status !== 'success') {
+        setLetterHasRegisteredEmail(null);
+        setLetterEmailError(
+          data?.message || 'पदाधिकारी नियुक्ती तपशील तपासताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.'
+        );
+        return;
+      }
+      setLetterHasRegisteredEmail(Boolean(data.hasRegisteredEmail));
+    } catch {
+      setLetterHasRegisteredEmail(null);
+      setLetterEmailError('सर्व्हरशी संपर्क होऊ शकला नाही. कृपया इंटरनेट तपासून पुन्हा प्रयत्न करा.');
+    } finally {
+      setIsCheckingLetterEmail(false);
+    }
+  };
+
+  // Step 2: Verify registered email (or save new email if missing) and immediately download crisp 200-400 KB A4 PDF
+  const handleSubmitAppointmentLetterEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = letterEmailInput.trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setLetterEmailError('कृपया वैध ईमेल आयडी प्रविष्ट करा (उदा. yourname@gmail.com).');
+      return;
+    }
+    if (letterTargetMobile.length !== 10) {
+      setLetterEmailError('वैध १० अंकी मोबाईल क्रमांक उपलब्ध नाही.');
+      return;
+    }
+
+    setIsDownloadingLetterPdf(true);
+    setLetterEmailError('');
+    setLetterSuccessMsg('');
+
+    try {
+      const res = await fetch('/api/appointment-letter/self-download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mobile: letterTargetMobile,
+          email: cleanEmail,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data?.status !== 'success' || !data?.official) {
+        setLetterEmailError(
+          data?.message ||
+            'आपण टाकलेला ईमेल आयडी जुळत नाही. कृपया सदस्यत्व फॉर्म भरताना जोडलेला अचूक ईमेल आयडी प्रविष्ट करा.'
+        );
+        return;
+      }
+
+      const cleanTemplate = sanitizeAppointmentLetterTemplate(data.template);
+      const pdfResult = await renderUnifiedAppointmentLetterPdf({
+        member: data.official,
+        serialNo: Number(data.serialNo || 1),
+        template: cleanTemplate,
+        maxSizeKb: 390,
+      });
+
+      triggerPdfBlobDownload(pdfResult.blob, pdfResult.fileName);
+
+      const sizeKb = Math.max(1, Math.round(pdfResult.blob.size / 1024));
+      const serialPadded = String(Number(data.serialNo || 1)).padStart(2, '0');
+      if (data.emailUpdated) {
+        setLetterHasRegisteredEmail(true);
+        setLetterSuccessMsg(
+          `आपला नवीन ईमेल आयडी (${cleanEmail}) सिस्टीममध्ये यशस्वीरित्या अद्ययावत झाला असून आपले नियुक्तीपत्र PDF (जावक क्र. MS/2026/${serialPadded} · ${sizeKb} KB) डाऊनलोड झाले आहे!`
+        );
+      } else {
+        setLetterSuccessMsg(
+          `ईमेल पडताळणी यशस्वी! आपले वैयक्तिक नियुक्तीपत्र PDF (जावक क्र. MS/2026/${serialPadded} · ${sizeKb} KB) डाऊनलोड झाले आहे.`
+        );
+      }
+    } catch (err: any) {
+      setLetterEmailError(
+        'नियुक्तीपत्र PDF तयार करताना त्रुटी आली: ' + (err?.message || 'कृपया पुन्हा प्रयत्न करा.')
+      );
+    } finally {
+      setIsDownloadingLetterPdf(false);
+    }
+  };
+
+  const renderAppointmentLetterVerificationPanel = () => {
+    if (!letterPanelOpen) return null;
+    const isRegisterNewMode = letterHasRegisteredEmail === false;
+
+    return (
+      <div className="mt-3 rounded-lg border-2 border-[#193568] bg-slate-50/90 p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200">
+          <div className="flex items-center gap-2">
+            <FileText className="w-4 h-4 text-[#851216] shrink-0" />
+            <h5 className="font-bold text-sm text-[#193568]">
+              {isRegisterNewMode
+                ? 'नवीन ईमेल आयडी जोडा व नियुक्तीपत्र डाऊनलोड करा'
+                : 'नियुक्तीपत्र डाऊनलोड — नोंदणीकृत ईमेल पडताळणी'}
+            </h5>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLetterPanelOpen(false);
+              setLetterEmailError('');
+            }}
+            className="p-1 text-slate-500 hover:text-slate-800 rounded cursor-pointer"
+            aria-label="बंद करा"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {isCheckingLetterEmail ? (
+          <div className="text-xs sm:text-sm text-[#193568] font-medium py-2 flex items-center gap-2">
+            <Download className="w-4 h-4 animate-spin text-[#df6b16] shrink-0" />
+            <span>आपली पदाधिकारी नोंद व ईमेल स्थिती तपासत आहे...</span>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmitAppointmentLetterEmail} className="space-y-3">
+            {isRegisterNewMode ? (
+              <div className="text-xs sm:text-sm text-amber-950 bg-amber-50 border border-amber-300 rounded-md p-2.5 leading-relaxed">
+                <strong>सूचना:</strong> आपला ईमेल आयडी सध्या सिस्टीममध्ये उपलब्ध नाही. कृपया आपला चालू व अचूक नवीन ईमेल आयडी खाली प्रविष्ट करा — तो सिस्टीममध्ये अद्ययावत केला जाईल आणि आपले A4 कलर-प्रिंट नियुक्तीपत्र PDF तत्काळ डाऊनलोड होईल.
+              </div>
+            ) : (
+              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                कृपया सदस्यत्व फॉर्म भरताना जोडलेला आपला <strong>रजिस्टर ईमेल आयडी</strong> अचूक प्रविष्ट करा. पडताळणी पूर्ण होताच आपल्या युनिक जावक क्रमांक व पदानिशी तयार केलेले A4 नियुक्तीपत्र PDF (200–400 KB) तत्काळ डाऊनलोड होईल.
+              </p>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  value={letterEmailInput}
+                  onChange={(e) => {
+                    setLetterEmailInput(e.target.value);
+                    if (letterEmailError) setLetterEmailError('');
+                  }}
+                  disabled={isDownloadingLetterPdf || letterHasRegisteredEmail === null}
+                  placeholder={
+                    isRegisterNewMode
+                      ? 'आपला नवीन चालू ईमेल आयडी टाका (उदा. name@gmail.com)'
+                      : 'रजिस्टर ईमेल आयडी टाका (उदा. name@gmail.com)'
+                  }
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-white border border-slate-300 focus:border-[#193568] rounded-md text-sm font-mono text-slate-900"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  isDownloadingLetterPdf ||
+                  letterHasRegisteredEmail === null ||
+                  !letterEmailInput.trim()
+                }
+                className="min-h-[44px] px-4 py-2 bg-[#851216] hover:bg-[#6a0e11] text-white font-semibold text-sm rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shrink-0 border border-amber-300/60"
+              >
+                <Download className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingLetterPdf ? 'animate-spin' : ''}`} />
+                <span>
+                  {isDownloadingLetterPdf
+                    ? 'नियुक्तीपत्र तयार होत आहे...'
+                    : isRegisterNewMode
+                    ? 'ईमेल जोडून PDF डाऊनलोड करा'
+                    : 'पडताळणी करून PDF डाऊनलोड करा'}
+                </span>
+              </button>
+            </div>
+
+            {letterEmailError && (
+              <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-medium flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{letterEmailError}</span>
+              </div>
+            )}
+
+            {letterSuccessMsg && (
+              <div className="p-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-semibold flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+                <span>{letterSuccessMsg}</span>
+              </div>
+            )}
+          </form>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -1147,37 +1382,54 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                       )}
                     </div>
 
-                    <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 pt-1 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadApprovedCertificate(searchResult)}
-                        disabled={isDownloadingCert}
-                        className="bg-[#193568] hover:bg-[#11254a] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
-                      >
-                        <Download className={`w-4 h-4 shrink-0 ${isDownloadingCert ? 'animate-spin' : ''}`} />
-                        <span>
-                          {isDownloadingCert
-                            ? 'सदस्यत्व आय-कार्ड तयार होत आहे...'
-                            : trackedOfficial
-                            ? 'सदस्यत्व आय-कार्ड डाऊनलोड (PDF)'
-                            : 'अधिकृत आय-कार्ड डाऊनलोड (PDF)'}
-                        </span>
-                      </button>
-
-                      {trackedOfficial && (
+                    <div className="space-y-2.5 pt-1 border-t border-slate-100">
+                      <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => handleDownloadOfficialIdCard(trackedOfficial)}
-                          disabled={isDownloadingOfficialCard}
-                          className="bg-[#c2410c] hover:bg-[#9a3412] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs border border-amber-300/60"
+                          onClick={() => handleDownloadApprovedCertificate(searchResult)}
+                          disabled={isDownloadingCert}
+                          className="bg-[#193568] hover:bg-[#11254a] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
                         >
-                          <Award className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingOfficialCard ? 'animate-spin' : ''}`} />
+                          <Download className={`w-4 h-4 shrink-0 ${isDownloadingCert ? 'animate-spin' : ''}`} />
                           <span>
-                            {isDownloadingOfficialCard
-                              ? 'पदाधिकारी आय-कार्ड तयार होत आहे...'
-                              : 'पदाधिकारी आय-कार्ड डाऊनलोड (PDF)'}
+                            {isDownloadingCert
+                              ? 'सदस्यत्व आय-कार्ड तयार होत आहे...'
+                              : trackedOfficial
+                              ? 'सदस्यत्व आय-कार्ड डाऊनलोड (PDF)'
+                              : 'अधिकृत आय-कार्ड डाऊनलोड (PDF)'}
                           </span>
                         </button>
+
+                        {trackedOfficial && (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadOfficialIdCard(trackedOfficial)}
+                            disabled={isDownloadingOfficialCard}
+                            className="bg-[#c2410c] hover:bg-[#9a3412] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs border border-amber-300/60"
+                          >
+                            <Award className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingOfficialCard ? 'animate-spin' : ''}`} />
+                            <span>
+                              {isDownloadingOfficialCard
+                                ? 'पदाधिकारी आय-कार्ड तयार होत आहे...'
+                                : 'पदाधिकारी आय-कार्ड डाऊनलोड (PDF)'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+
+                      {trackedOfficial && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAppointmentLetterDownload(trackedOfficial)}
+                            disabled={isCheckingLetterEmail}
+                            className="w-full sm:w-auto bg-[#851216] hover:bg-[#6a0e11] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs border border-amber-300/70"
+                          >
+                            <FileText className="w-4 h-4 text-amber-200 shrink-0" />
+                            <span>नियुक्तीपत्र डाऊनलोड करा (PDF)</span>
+                          </button>
+                          {renderAppointmentLetterVerificationPanel()}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1214,32 +1466,47 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                     </button>
                   </div>
 
-                  {/* If pending member is also an official, allow downloading their Official ID Card immediately */}
+                  {/* If pending member is also an official, allow downloading their Official ID Card & Appointment Letter */}
                   {trackedOfficial && (
-                    <div className="bg-orange-50/80 border border-orange-300 rounded-md p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="text-sm text-slate-800">
-                        <span className="text-xs font-bold text-[#9a3412] block">
-                          अधिकृत पदाधिकारी नोंद आढळली ({trackedOfficial.jurisdictionSubtitle})
-                        </span>
-                        <strong className="text-base text-[#7c2d12]">{trackedOfficial.designationTitle}</strong>
-                        <span className="mx-2 text-slate-400">·</span>
-                        <span>
-                          नियुक्ती क्र.: <strong className="font-mono tabular-nums">{trackedOfficial.appointmentNumber}</strong>
-                        </span>
+                    <div className="bg-orange-50/80 border border-orange-300 rounded-md p-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-sm text-slate-800">
+                          <span className="text-xs font-bold text-[#9a3412] block">
+                            अधिकृत पदाधिकारी नोंद आढळली ({trackedOfficial.jurisdictionSubtitle})
+                          </span>
+                          <strong className="text-base text-[#7c2d12]">{trackedOfficial.designationTitle}</strong>
+                          <span className="mx-2 text-slate-400">·</span>
+                          <span>
+                            नियुक्ती क्र.: <strong className="font-mono tabular-nums">{trackedOfficial.appointmentNumber}</strong>
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadOfficialIdCard(trackedOfficial)}
+                          disabled={isDownloadingOfficialCard}
+                          className="bg-[#c2410c] hover:bg-[#9a3412] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          <Award className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingOfficialCard ? 'animate-spin' : ''}`} />
+                          <span>
+                            {isDownloadingOfficialCard
+                              ? 'पदाधिकारी आय-कार्ड तयार होत आहे...'
+                              : 'पदाधिकारी आय-कार्ड डाऊनलोड (PDF)'}
+                          </span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadOfficialIdCard(trackedOfficial)}
-                        disabled={isDownloadingOfficialCard}
-                        className="bg-[#c2410c] hover:bg-[#9a3412] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
-                      >
-                        <Award className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingOfficialCard ? 'animate-spin' : ''}`} />
-                        <span>
-                          {isDownloadingOfficialCard
-                            ? 'पदाधिकारी आय-कार्ड तयार होत आहे...'
-                            : 'पदाधिकारी आय-कार्ड डाऊनलोड (PDF)'}
-                        </span>
-                      </button>
+
+                      <div className="pt-2 border-t border-orange-200/80">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAppointmentLetterDownload(trackedOfficial)}
+                          disabled={isCheckingLetterEmail}
+                          className="w-full sm:w-auto bg-[#851216] hover:bg-[#6a0e11] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs border border-amber-300/70"
+                        >
+                          <FileText className="w-4 h-4 text-amber-200 shrink-0" />
+                          <span>नियुक्तीपत्र डाऊनलोड करा (PDF)</span>
+                        </button>
+                        {renderAppointmentLetterVerificationPanel()}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1280,30 +1547,45 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                 </span>
               </div>
 
-              <div className="mt-4 bg-white p-3.5 sm:p-4 rounded-md border border-orange-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <span className="text-slate-500 block text-xs sm:text-sm">नियुक्ती क्रमांक:</span>
-                  <strong className="text-base sm:text-lg text-[#7c2d12] font-mono tabular-nums">
-                    {trackedOfficial.appointmentNumber}
-                  </strong>
-                  <p className="text-xs text-slate-600 pt-1">
-                    टीप: आपली आजीवन सदस्यत्व नोंद अद्याप पूर्ण नसेल, तर खालील फॉर्ममधून नोंदणी करता येईल.
-                  </p>
+              <div className="mt-4 bg-white p-3.5 sm:p-4 rounded-md border border-orange-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 block text-xs sm:text-sm">नियुक्ती क्रमांक:</span>
+                    <strong className="text-base sm:text-lg text-[#7c2d12] font-mono tabular-nums">
+                      {trackedOfficial.appointmentNumber}
+                    </strong>
+                    <p className="text-xs text-slate-600 pt-1">
+                      टीप: आपली आजीवन सदस्यत्व नोंद अद्याप पूर्ण नसेल, तर खालील फॉर्ममधून नोंदणी करता येईल.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadOfficialIdCard(trackedOfficial)}
+                    disabled={isDownloadingOfficialCard}
+                    className="bg-[#c2410c] hover:bg-[#9a3412] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shrink-0 shadow-2xs border border-amber-300/60"
+                  >
+                    <Award className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingOfficialCard ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isDownloadingOfficialCard
+                        ? 'पदाधिकारी आय-कार्ड तयार होत आहे...'
+                        : 'पदाधिकारी आय-कार्ड डाऊनलोड (PDF)'}
+                    </span>
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleDownloadOfficialIdCard(trackedOfficial)}
-                  disabled={isDownloadingOfficialCard}
-                  className="bg-[#c2410c] hover:bg-[#9a3412] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shrink-0 shadow-2xs border border-amber-300/60"
-                >
-                  <Award className={`w-4 h-4 text-amber-200 shrink-0 ${isDownloadingOfficialCard ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isDownloadingOfficialCard
-                      ? 'पदाधिकारी आय-कार्ड तयार होत आहे...'
-                      : 'पदाधिकारी आय-कार्ड डाऊनलोड (PDF)'}
-                  </span>
-                </button>
+                <div className="pt-2.5 border-t border-orange-100">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAppointmentLetterDownload(trackedOfficial)}
+                    disabled={isCheckingLetterEmail}
+                    className="w-full sm:w-auto bg-[#851216] hover:bg-[#6a0e11] text-white font-semibold text-sm px-4 py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer shadow-2xs border border-amber-300/70"
+                  >
+                    <FileText className="w-4 h-4 text-amber-200 shrink-0" />
+                    <span>नियुक्तीपत्र डाऊनलोड करा (PDF)</span>
+                  </button>
+                  {renderAppointmentLetterVerificationPanel()}
+                </div>
               </div>
             </div>
           )}
