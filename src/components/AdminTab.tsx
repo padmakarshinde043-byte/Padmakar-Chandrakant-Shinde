@@ -12,6 +12,7 @@ import JSZip from 'jszip';
 import { AdminRatingPanel } from './AdminRatingPanel';
 import { AdminAppointmentLetterStudioPanel } from './AdminAppointmentLetterStudioPanel';
 import { AdminCloudinaryMigrationPanel } from './AdminCloudinaryMigrationPanel';
+import { MahasanghContactSystem } from './MahasanghContactSystem';
 import {
   fetchWebsiteFeedbackForAdmin,
   deleteWebsiteFeedbackForAdmin,
@@ -43,7 +44,7 @@ import {
   findMissingVacantLeaders,
   mergeMissingVacantLeaders,
 } from '../data/recoveredVacantLeaders';
-import { AppointedPostItem, PostLevelType, DEFAULT_DISTRICT_PASSWORD, getPostLevel, getPostLevelLabel } from '../data/rkMaharashtraData';
+import { AppointedPostItem, MAHARASHTRA_36_DISTRICTS, OfficialMember, PostLevelType, DEFAULT_DISTRICT_PASSWORD, getPostLevel, getPostLevelLabel } from '../data/rkMaharashtraData';
 import { formatDateWithEnglishDigits, toEnglishDigits, formatTimeOnly } from '../utils/formatters';
 import {
   getAdminCredentials,
@@ -69,7 +70,8 @@ import {
   purgeDeletedAndGhostApplicationsInFirestore,
   fetchApplicationPhotosBatch,
   fetchSingleApplicationForAdmin,
-  fetchApprovedApplicationsWithPhotosByDistricts
+  fetchApprovedApplicationsWithPhotosByDistricts,
+  fetchApprovedMembersCached
 } from '../firebase';
 import { generateMembershipIdCardPdf, generateDistrictBatchIdCardsPdf } from '../services/rkPdfGenerator';
 import { exportUnifiedMembersExcel } from '../utils/excelExporter';
@@ -80,10 +82,11 @@ import {
   updateDistrictPasswordInRtdb,
   fetchDistrictPasswords,
   fetchAppointedPosts,
+  fetchOfficials,
   saveAppointedPostsToRtdb,
   updatePresidentPasswordInFirebase
 } from '../services/rkFirebaseService';
-import { safeStorageSetItem } from '../utils/officialsCache';
+import { safeStorageSetItem, matchesDistrictName } from '../utils/officialsCache';
 import {
   CACHE_KEY_POSTS,
   LEGACY_CACHE_KEY_POSTS,
@@ -113,6 +116,7 @@ import { AdminWhatsappBroadcastPanel } from './AdminWhatsappBroadcastPanel';
 import { AdminPushNotificationPanel } from './AdminPushNotificationPanel';
 import { AdminMemberChangeRequestsPanel } from './AdminMemberChangeRequestsPanel';
 import {
+  isSqlBackendActive,
   authApiRequest,
   sqlApiRequest,
   setAuthSessionToken,
@@ -220,6 +224,7 @@ type AdminSubTabKey =
   | 'print_id_cards'
   | 'passport_photo'
   | 'id_card_preview'
+  | 'contact_system'
   | 'gov_order'
   | 'manage_admins'
   | 'contact_messages'
@@ -238,6 +243,7 @@ const ALL_ADMIN_PERMISSIONS_FALSE: AdminPermissions = {
   manageGovOrders: false,
   manageLatestBanners: false,
   viewIdCardPreview: false,
+  viewContactSystem: false,
   manageContactMessages: false,
   manageAdmins: false,
   manageCloudinary: false,
@@ -251,6 +257,7 @@ const ALL_ADMIN_PERMISSIONS_TRUE: AdminPermissions = {
   manageGovOrders: true,
   manageLatestBanners: true,
   viewIdCardPreview: true,
+  viewContactSystem: true,
   manageContactMessages: true,
   manageAdmins: true,
   manageCloudinary: true,
@@ -323,6 +330,14 @@ const ADMIN_PERMISSION_OPTIONS: AdminPermissionOption[] = [
     badgeClass: 'bg-sky-100 text-sky-900',
   },
   {
+    key: 'viewContactSystem',
+    label: 'संपर्क प्रणाली (महिला / सर्व)',
+    description: 'सर्व ३६ जिल्ह्यांतील महिला व सर्व सदस्यांचे कॉल व WhatsApp नंबर (फक्त पाहण्यासाठी)',
+    activeCardClass: 'bg-pink-50/80 border-pink-300 shadow-xs',
+    checkboxClass: 'text-pink-700 focus:ring-pink-600',
+    badgeClass: 'bg-pink-100 text-pink-900',
+  },
+  {
     key: 'manageContactMessages',
     label: 'Messages & Mail',
     description: 'Read, reply to, and manage inquiries and mailbox',
@@ -359,12 +374,14 @@ const normalizeAdminPermissions = (perms?: Partial<AdminPermissions>): AdminPerm
   manageGovOrders: Boolean(perms?.manageGovOrders),
   manageLatestBanners: Boolean(perms?.manageLatestBanners),
   viewIdCardPreview: Boolean(perms?.viewIdCardPreview),
+  viewContactSystem: Boolean(perms?.viewContactSystem),
   manageContactMessages: Boolean(perms?.manageContactMessages),
   manageAdmins: Boolean(perms?.manageAdmins),
   manageCloudinary: Boolean(perms?.manageCloudinary),
 });
 
 const getFirstAllowedAdminTab = (perms: AdminPermissions): AdminSubTabKey => {
+  if (perms.viewContactSystem) return 'contact_system';
   if (perms.approveMembers) return 'applications';
   if (perms.editMembers) return 'edit_members';
   if (perms.manageLeadership) return 'leadership';
@@ -544,6 +561,92 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       loadAllAppointedPosts(true);
     }
   }, [isLoggedIn, currentUser?.isSuperAdmin, activeAdminSubTab]);
+
+  // Sub-Admin / Super Admin Read-Only Contact System (संपर्क प्रणाली - Default महिला फिल्टर)
+  const [contactSysDistrict, setContactSysDistrict] = useState<string>(
+    MAHARASHTRA_36_DISTRICTS[0] || 'अहिल्यानगर'
+  );
+  const [contactSysOfficials, setContactSysOfficials] = useState<OfficialMember[]>([]);
+  const [contactSysMembers, setContactSysMembers] = useState<MembershipApplication[]>([]);
+  const [contactSysLoadedDistrict, setContactSysLoadedDistrict] = useState<string>('');
+  const [isLoadingContactSys, setIsLoadingContactSys] = useState<boolean>(false);
+  const [contactSysError, setContactSysError] = useState<string>('');
+
+  const loadContactSystemDistrictData = async (targetDistrict: string, forceRefresh = false) => {
+    if (!targetDistrict) return;
+    if (!forceRefresh && contactSysLoadedDistrict === targetDistrict && contactSysMembers.length > 0 && contactSysOfficials.length > 0) {
+      return;
+    }
+    setIsLoadingContactSys(true);
+    setContactSysError('');
+    try {
+      const [officialsData, postsData] = await Promise.all([
+        contactSysOfficials.length > 0 && !forceRefresh
+          ? Promise.resolve(contactSysOfficials)
+          : fetchOfficials(forceRefresh),
+        postsList.length > 0 && !forceRefresh
+          ? Promise.resolve(postsList)
+          : fetchAppointedPosts(forceRefresh),
+      ]);
+      if (Array.isArray(officialsData)) setContactSysOfficials(officialsData);
+      if (Array.isArray(postsData) && postsData.length > 0) setPostsList(postsData);
+
+      let items: MembershipApplication[] = [];
+      let loadedFromServer = false;
+
+      if (await isSqlBackendActive()) {
+        try {
+          const url = `/api/db/applications/district-members?district=${encodeURIComponent(targetDistrict)}${forceRefresh ? '&refresh=1' : ''}&_t=${Date.now()}`;
+          const res = await fetch(url, {
+            credentials: 'include',
+            cache: 'no-store',
+            headers: { ...getAuthHeaders() },
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.status === 'success' && data?.mysqlActive && Array.isArray(data.items)) {
+              items = data.items;
+              loadedFromServer = true;
+            }
+          }
+        } catch {
+          // fallback below
+        }
+      }
+
+      if (!loadedFromServer) {
+        const allApproved = await fetchApprovedMembersCached(forceRefresh);
+        items = (allApproved || []).filter((m) => matchesDistrictName(m.district, targetDistrict));
+      }
+
+      const sorted = [...items].sort((a, b) =>
+        String(a.fullName || '').localeCompare(String(b.fullName || ''), 'mr')
+      );
+      setContactSysMembers(sorted);
+      setContactSysLoadedDistrict(targetDistrict);
+    } catch (err: any) {
+      setContactSysError(err?.message || 'जिल्ह्याची संपर्क यादी लोड करताना त्रुटी आली.');
+    } finally {
+      setIsLoadingContactSys(false);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      isLoggedIn &&
+      activeAdminSubTab === 'contact_system' &&
+      (currentUser?.isSuperAdmin || currentUser?.permissions?.viewContactSystem) &&
+      contactSysDistrict
+    ) {
+      loadContactSystemDistrictData(contactSysDistrict);
+    }
+  }, [
+    isLoggedIn,
+    activeAdminSubTab,
+    currentUser?.isSuperAdmin,
+    currentUser?.permissions?.viewContactSystem,
+    contactSysDistrict,
+  ]);
 
   useEffect(() => {
     const handleUpdate = () => {
@@ -3005,6 +3108,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       shortLabel: 'ID Card',
       icon: <Award className="w-4 h-4 shrink-0" />,
       allowed: Boolean(currentUser?.isSuperAdmin || currentUser?.permissions.viewIdCardPreview),
+    },
+    {
+      key: 'contact_system',
+      label: 'संपर्क प्रणाली',
+      shortLabel: 'संपर्क',
+      icon: <PhoneCall className="w-4 h-4 shrink-0 text-[#193568]" />,
+      allowed: Boolean(currentUser?.isSuperAdmin || currentUser?.permissions.viewContactSystem),
     },
     {
       key: 'contact_messages',
@@ -6521,6 +6631,23 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
                 </div>
               </div>
+            )}
+
+            {/* Sub-Admin & Super Admin: Mahasangh Contact System (Default महिला फिल्टर + सर्व / पुरुष पर्याय) */}
+            {activeAdminSubTab === 'contact_system' && (currentUser?.isSuperAdmin || currentUser?.permissions.viewContactSystem) && (
+              <MahasanghContactSystem
+                selectedDistrict={contactSysDistrict}
+                onDistrictChange={(nextDistrict) => setContactSysDistrict(nextDistrict)}
+                officials={contactSysOfficials}
+                postsList={postsList}
+                approvedMembers={contactSysMembers}
+                isLoadingMembers={isLoadingContactSys}
+                membersError={contactSysError}
+                onRefreshDistrict={() => loadContactSystemDistrictData(contactSysDistrict, true)}
+                enableGenderFilter={true}
+                defaultGenderFilter="female"
+                headerSubtitle="महिला राज्य प्रतिनिधी व अधिकृत संपर्क प्रणाली — सर्व ३६ जिल्ह्यांतील महिला पदाधिकारी व सदस्यांचे थेट कॉल व WhatsApp नंबर"
+              />
             )}
 
             {/* Sub-tab 3.5: Gov Orders */}

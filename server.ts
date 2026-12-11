@@ -1000,6 +1000,7 @@ const ALL_SUPER_ADMIN_PERMISSIONS: Record<string, boolean> = {
   manageGovOrders: true,
   manageLatestBanners: true,
   viewIdCardPreview: true,
+  viewContactSystem: true,
   manageContactMessages: true,
   manageAdmins: true,
   manageRazorpay: true,
@@ -1246,6 +1247,10 @@ const requireAdminOrSubAdmin = (perm?: string | string[]) =>
   requireRoles(['super_admin', 'sub_admin'], perm);
 const requirePresidentOrSuperAdmin = requireRoles(['super_admin', 'state_president']);
 const requireOfficialEditor = requireRoles(['super_admin', 'state_president', 'district_admin']);
+const requireContactDirectoryReader = requireRoles(
+  ['super_admin', 'state_president', 'district_admin', 'sub_admin'],
+  ['viewContactSystem', 'approveMembers', 'editMembers', 'manageLeadership']
+);
 
 function sanitizeSubAdminForResponse(admin: Record<string, any>) {
   const hasPassword = Boolean(admin.hasPassword || (admin.password && String(admin.password).trim()));
@@ -3349,8 +3354,8 @@ function normalizeCanonicalDistrictForMatch(name: string): string {
   return n;
 }
 
-// District President / State President / Super Admin: fetch approved members strictly for one district (fast, without heavy base64 photos)
-app.get('/api/db/applications/district-members', requireOfficialEditor, async (req, res) => {
+// District President / State President / Authorized Sub-Admin / Super Admin: fetch approved members strictly for one district (fast, without heavy base64 photos)
+app.get('/api/db/applications/district-members', requireContactDirectoryReader, async (req, res) => {
   try {
     const session = (req as express.Request & { authSession?: SessionPayload }).authSession;
     const requestedDistrict = String(req.query.district || '').trim();
@@ -3833,7 +3838,7 @@ app.delete('/api/db/feedback/:id', requireAdminOrSubAdmin('manageContactMessages
   }
 });
 
-app.get('/api/db/sub-admins', requireAdminOrSubAdmin(['manageAdmins', 'approveMembers', 'editMembers', 'manageLeadership', 'manageNews', 'manageGovOrders', 'manageLatestBanners', 'viewIdCardPreview', 'manageContactMessages', 'manageRazorpay', 'manageCloudinary']), async (_req, res) => {
+app.get('/api/db/sub-admins', requireAdminOrSubAdmin(['manageAdmins', 'approveMembers', 'editMembers', 'manageLeadership', 'manageNews', 'manageGovOrders', 'manageLatestBanners', 'viewIdCardPreview', 'viewContactSystem', 'manageContactMessages', 'manageRazorpay', 'manageCloudinary']), async (_req, res) => {
   try {
     const items = await mysqlListSubAdmins();
     res.json({ items: items.map(sanitizeSubAdminForResponse) });

@@ -18,7 +18,9 @@ import {
 import { MembershipApplication } from '../data/mahasanghData';
 import {
   MahasanghContactEntry,
+  ContactGenderFilter,
   buildDistrictContactDirectory,
+  filterContactDirectoryByGender,
   filterDistrictContactDirectory,
   buildTelHref,
   buildWhatsAppHref,
@@ -33,6 +35,9 @@ interface MahasanghContactSystemProps {
   isLoadingMembers: boolean;
   membersError?: string;
   onRefreshDistrict: () => void;
+  enableGenderFilter?: boolean;
+  defaultGenderFilter?: ContactGenderFilter;
+  headerSubtitle?: string;
 }
 
 const WhatsAppGlyph: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -205,14 +210,18 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
   isLoadingMembers,
   membersError,
   onRefreshDistrict,
+  enableGenderFilter = false,
+  defaultGenderFilter = 'all',
+  headerSubtitle,
 }) => {
   const [contactSearch, setContactSearch] = useState<string>('');
+  const [genderFilter, setGenderFilter] = useState<ContactGenderFilter>(defaultGenderFilter);
   const [expandedTalukas, setExpandedTalukas] = useState<Record<string, boolean>>({});
 
-  // Reset open taluka accordions when district switches
+  // Reset open taluka accordions when district or gender filter switches
   useEffect(() => {
     setExpandedTalukas({});
-  }, [selectedDistrict]);
+  }, [selectedDistrict, genderFilter]);
 
   const rawDirectory = useMemo(
     () =>
@@ -225,12 +234,26 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
     [selectedDistrict, officials, approvedMembers, postsList]
   );
 
+  const genderScopedDirectory = useMemo(
+    () =>
+      enableGenderFilter
+        ? filterContactDirectoryByGender(rawDirectory, genderFilter)
+        : rawDirectory,
+    [rawDirectory, enableGenderFilter, genderFilter]
+  );
+
   const filteredDirectory = useMemo(
-    () => filterDistrictContactDirectory(rawDirectory, contactSearch),
-    [rawDirectory, contactSearch]
+    () => filterDistrictContactDirectory(genderScopedDirectory, contactSearch),
+    [genderScopedDirectory, contactSearch]
   );
 
   const isSearching = contactSearch.trim().length > 0;
+  const activeGenderLabel =
+    !enableGenderFilter || genderFilter === 'all'
+      ? ''
+      : genderFilter === 'female'
+        ? 'महिला '
+        : 'पुरुष ';
 
   const toggleTaluka = (talukaName: string) => {
     setExpandedTalukas((prev) => ({
@@ -270,7 +293,8 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
             </h2>
           </div>
           <p className="text-xs text-slate-200 mt-0.5">
-            जिल्हा निहाय पदाधिकारी (रँकनुसार) व तालुकावार सदस्य थेट संपर्क निर्देशिका
+            {headerSubtitle ||
+              'जिल्हा निहाय पदाधिकारी (रँकनुसार) व तालुकावार सदस्य थेट संपर्क निर्देशिका'}
           </p>
         </div>
         <button
@@ -285,11 +309,11 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
         </button>
       </div>
 
-      {/* Compact Mobile-First Filter Bar: District Dropdown + Quick Search */}
+      {/* Compact Mobile-First Filter Bar: District Dropdown + Gender Filter + Quick Search */}
       <div className="p-3 sm:p-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           {/* District Filter */}
-          <div className="sm:col-span-5">
+          <div className={enableGenderFilter ? 'sm:col-span-4' : 'sm:col-span-5'}>
             <label
               htmlFor="president-contact-district"
               className="block text-[11px] font-bold text-slate-600 mb-1"
@@ -310,13 +334,52 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
             </select>
           </div>
 
+          {/* Gender Filter (महिला Default / सर्व / पुरुष) */}
+          {enableGenderFilter && (
+            <div className="sm:col-span-4">
+              <span className="block text-[11px] font-bold text-slate-600 mb-1">
+                संपर्क यादी फिल्टर (लिंगनुसार)
+              </span>
+              <div
+                role="group"
+                aria-label="संपर्क यादी फिल्टर"
+                className="grid grid-cols-3 min-h-[44px] p-1 bg-white border border-slate-300 rounded-lg gap-1"
+              >
+                {(
+                  [
+                    { key: 'female', label: 'महिला' },
+                    { key: 'all', label: 'सर्व' },
+                    { key: 'male', label: 'पुरुष' },
+                  ] as const
+                ).map((opt) => {
+                  const isActive = genderFilter === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setGenderFilter(opt.key)}
+                      aria-pressed={isActive}
+                      className={`rounded-md text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#193568] text-white shadow-2xs'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Quick Search Box */}
-          <div className="sm:col-span-7">
+          <div className={enableGenderFilter ? 'sm:col-span-4' : 'sm:col-span-7'}>
             <label
               htmlFor="president-contact-search"
               className="block text-[11px] font-bold text-slate-600 mb-1"
             >
-              जलद शोध (नाव, पद, तालुका, केंद्र किंवा मोबाईल नंबर)
+              जलद शोध (नाव, पद, तालुका, केंद्र किंवा नंबर)
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -325,7 +388,7 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
                 type="text"
                 value={contactSearch}
                 onChange={(e) => setContactSearch(e.target.value)}
-                placeholder="उदा. राज्य प्रतिनिधी, बीड, नाव किंवा नंबर..."
+                placeholder="उदा. नाव, तालुका किंवा मोबाईल..."
                 className="w-full min-h-[44px] pl-9 pr-10 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#193568]"
               />
               {contactSearch && (
@@ -345,8 +408,8 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
         {/* Clean Unboxed Summary Strip with Middle-Dot Separators */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs sm:text-sm text-slate-700 tabular-nums">
           <div>
-            जिल्हा: <strong className="text-[#193568]">{selectedDistrict}</strong> · पदाधिकारी:{' '}
-            <strong className="text-[#193568]">{filteredDirectory.totalOfficials}</strong> · सदस्य:{' '}
+            जिल्हा: <strong className="text-[#193568]">{selectedDistrict}</strong> · {activeGenderLabel}पदाधिकारी:{' '}
+            <strong className="text-[#193568]">{filteredDirectory.totalOfficials}</strong> · {activeGenderLabel}सदस्य:{' '}
             <strong className="text-[#193568]">
               {isLoadingMembers ? '...' : filteredDirectory.totalMembers}
             </strong>{' '}
@@ -369,7 +432,11 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
         <div className="px-3.5 sm:px-4 py-2.5 bg-[#f5f7fa] border-b border-slate-200 flex items-center justify-between gap-2">
           <h3 className="text-xs sm:text-sm font-bold text-[#193568] flex items-center gap-1.5">
             <Users className="w-4 h-4 text-[#c88a1e] shrink-0" />
-            <span>पदाधिकारी यादी (रँकनुसार · राज्य प्रतिनिधी पासून)</span>
+            <span>
+              {activeGenderLabel
+                ? `${activeGenderLabel}पदाधिकारी यादी (रँकनुसार)`
+                : 'पदाधिकारी यादी (रँकनुसार · राज्य प्रतिनिधी पासून)'}
+            </span>
           </h3>
           <span className="text-xs font-bold text-slate-600 tabular-nums">
             {filteredDirectory.totalOfficials} जण
@@ -379,8 +446,8 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
         {filteredDirectory.officials.length === 0 ? (
           <div className="px-4 py-6 text-center text-xs sm:text-sm text-slate-500 border-b border-slate-200">
             {isSearching
-              ? `'${contactSearch}' या शोधाशी जुळणारा कोणताही पदाधिकारी आढळला नाही.`
-              : `'${selectedDistrict}' जिल्ह्यासाठी अद्याप कोणताही पदाधिकारी नोंदवलेला नाही.`}
+              ? `'${contactSearch}' या शोधाशी जुळणारा कोणताही ${activeGenderLabel}पदाधिकारी आढळला नाही.`
+              : `'${selectedDistrict}' जिल्ह्यामध्ये सध्या कोणताही ${activeGenderLabel}पदाधिकारी नोंदवलेला नाही.`}
           </div>
         ) : (
           <>
@@ -401,7 +468,11 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
         <div className="px-3.5 sm:px-4 py-2.5 bg-[#f5f7fa] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs sm:text-sm font-bold text-[#193568] flex items-center gap-1.5">
             <MapPin className="w-4 h-4 text-[#c88a1e] shrink-0" />
-            <span>तालुकावार सदस्य यादी (सदस्य)</span>
+            <span>
+              {activeGenderLabel
+                ? `तालुकावार ${activeGenderLabel}सदस्य यादी (केंद्रप्रमुख / सदस्य)`
+                : 'तालुकावार सदस्य यादी (सदस्य)'}
+            </span>
             <span className="font-normal text-slate-500 tabular-nums">
               · {isLoadingMembers ? 'लोड होत आहे...' : `${filteredDirectory.totalMembers} सदस्य`}
             </span>
@@ -436,8 +507,8 @@ export const MahasanghContactSystem: React.FC<MahasanghContactSystemProps> = ({
         ) : filteredDirectory.talukaGroups.length === 0 ? (
           <div className="px-4 py-6 text-center text-xs sm:text-sm text-slate-500">
             {isSearching
-              ? `'${contactSearch}' या शोधाशी जुळणारा कोणताही सदस्य आढळला नाही.`
-              : `'${selectedDistrict}' जिल्ह्यामध्ये पदाधिकाऱ्यांव्यतिरिक्त इतर मंजूर सदस्य अद्याप उपलब्ध नाहीत.`}
+              ? `'${contactSearch}' या शोधाशी जुळणारा कोणताही ${activeGenderLabel}सदस्य आढळला नाही.`
+              : `'${selectedDistrict}' जिल्ह्यामध्ये पदाधिकाऱ्यांव्यतिरिक्त इतर ${activeGenderLabel}मंजूर सदस्य अद्याप उपलब्ध नाहीत.`}
           </div>
         ) : (
           <div className="divide-y divide-slate-200">

@@ -6,11 +6,19 @@ import {
 import { MembershipApplication } from '../data/mahasanghData';
 import { filterAndSortDistrictOfficials, matchesDistrictName } from './officialsCache';
 import { toEnglishDigits } from './formatters';
+import {
+  deriveGenderFromSalutation,
+  resolveMemberGender,
+  type MemberGender,
+} from './memberGender';
+
+export type ContactGenderFilter = 'female' | 'all' | 'male';
 
 export interface MahasanghContactEntry {
   id: string;
   srNo: number;
   fullName: string;
+  gender: MemberGender;
   roleLabel: string;
   rawPost: string;
   isOfficial: boolean;
@@ -61,6 +69,28 @@ function buildOfficialFullName(o: OfficialMember): string {
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function resolveOfficialGender(
+  o: OfficialMember,
+  matchedMember?: MembershipApplication
+): MemberGender {
+  const fromSal = deriveGenderFromSalutation(o.salutation);
+  if (fromSal) return fromSal;
+
+  if (matchedMember) {
+    const fromMatchedMember = resolveMemberGender(matchedMember);
+    if (fromMatchedMember) return fromMatchedMember;
+  }
+
+  const rawPost = String(o.appointedPost || '');
+  if (rawPost.includes('महिला')) return 'स्त्री';
+
+  return resolveMemberGender({
+    salutation: o.salutation || '',
+    fullName: buildOfficialFullName(o),
+    gender: '',
+  });
 }
 
 function buildMemberFullName(m: MembershipApplication): string {
@@ -150,6 +180,7 @@ export function buildDistrictContactDirectory(params: {
       id: `official-${o.id || idx}`,
       srNo: idx + 1,
       fullName,
+      gender: resolveOfficialGender(o, matchedMember),
       roleLabel,
       rawPost,
       isOfficial: true,
@@ -192,6 +223,7 @@ export function buildDistrictContactDirectory(params: {
       id: `member-${m.id || memNo || mobileDigits || nameKey}`,
       srNo: 0, // assigned after sorting within taluka
       fullName,
+      gender: resolveMemberGender(m),
       roleLabel: 'सदस्य',
       rawPost: 'सदस्य',
       isOfficial: false,
@@ -239,6 +271,44 @@ export function buildDistrictContactDirectory(params: {
     totalOfficials: officialEntries.length,
     totalMembers,
     totalTalukas: talukaGroups.length,
+  };
+}
+
+export function filterContactDirectoryByGender(
+  directory: DistrictContactDirectory,
+  genderFilter: ContactGenderFilter
+): DistrictContactDirectory {
+  if (genderFilter === 'all') return directory;
+
+  const targetGender: MemberGender = genderFilter === 'female' ? 'स्त्री' : 'पुरुष';
+
+  const filteredOfficials = directory.officials
+    .filter((entry) => entry.gender === targetGender)
+    .map((entry, idx) => ({ ...entry, srNo: idx + 1 }));
+
+  const filteredTalukaGroups: TalukaMemberGroup[] = [];
+  for (const group of directory.talukaGroups) {
+    const matchingMembers = group.members
+      .filter((entry) => entry.gender === targetGender)
+      .map((entry, idx) => ({ ...entry, srNo: idx + 1 }));
+
+    if (matchingMembers.length > 0) {
+      filteredTalukaGroups.push({
+        taluka: group.taluka,
+        members: matchingMembers,
+      });
+    }
+  }
+
+  const totalMembers = filteredTalukaGroups.reduce((acc, g) => acc + g.members.length, 0);
+
+  return {
+    district: directory.district,
+    officials: filteredOfficials,
+    talukaGroups: filteredTalukaGroups,
+    totalOfficials: filteredOfficials.length,
+    totalMembers,
+    totalTalukas: filteredTalukaGroups.length,
   };
 }
 

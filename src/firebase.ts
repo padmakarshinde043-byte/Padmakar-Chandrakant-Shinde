@@ -1538,6 +1538,7 @@ export interface AdminPermissions {
   manageGovOrders: boolean;
   manageLatestBanners: boolean;
   viewIdCardPreview: boolean;
+  viewContactSystem?: boolean;
   manageContactMessages: boolean;
   manageAdmins: boolean;
   manageCloudinary: boolean;
