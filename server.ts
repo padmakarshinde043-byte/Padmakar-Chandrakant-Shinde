@@ -98,6 +98,11 @@ import {
   mysqlSaveMemberPin,
   mysqlRecordMemberPinAttempt,
   mysqlSaveMemberResetOtp,
+  mysqlGetKendraSetup,
+  mysqlSaveKendraSetup,
+  mysqlGetKendraDiary,
+  mysqlListKendraDiaries,
+  mysqlSaveKendraDiary,
   ApprovedMemberAuthSummary,
   MemberPinRecord,
 } from './src/db/mysqlRepository';
@@ -5149,6 +5154,8 @@ const memberAuthRateMap = new Map<string, { count: number; resetAt: number }>();
 const memberAuthSummaryCache = new Map<string, { value: ApprovedMemberAuthSummary; expiresAt: number }>();
 const mockMemberPinStore = new Map<string, MemberPinRecord>();
 const mockMemberEmailUpdates = new Map<string, string>();
+const mockKendraSetupStore = new Map<string, Record<string, any>>();
+const mockKendraDiaryStore = new Map<string, Record<string, any>>();
 
 const PREVIEW_MOCK_APPROVED_MEMBERS: ApprovedMemberAuthSummary[] = [
   {
@@ -5744,6 +5751,262 @@ app.get('/api/member-auth/me', async (req, res) => {
 app.post('/api/member-auth/logout', (req, res) => {
   clearSessionCookie(res, req);
   res.json({ status: 'success' });
+});
+
+// =========================================================================
+// Kendra Portal Cross-Device Sync API (Setup & Monthly Diary)
+// =========================================================================
+
+function sanitizeShortText(raw: unknown, maxLen = 160): string {
+  return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeServerKendraSetup(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const kendraName = sanitizeShortText(raw.kendraName, 160);
+  if (!kendraName) return null;
+
+  const seenSchools = new Set<string>();
+  const schools: string[] = [];
+  if (Array.isArray(raw.schools)) {
+    for (const s of raw.schools) {
+      const clean = sanitizeShortText(s, 140);
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seenSchools.has(key)) continue;
+      seenSchools.add(key);
+      schools.push(clean);
+      if (schools.length >= 100) break;
+    }
+  }
+
+  return {
+    kendraPramukhName: sanitizeShortText(raw.kendraPramukhName, 160),
+    mobile: normalizeMemberPhone10(raw.mobile) || sanitizeShortText(raw.mobile, 20),
+    kendraName,
+    taluka: sanitizeShortText(raw.taluka, 120),
+    district: sanitizeShortText(raw.district, 120),
+    panchayatSamiti: sanitizeShortText(raw.panchayatSamiti, 160),
+    zillaParishad: sanitizeShortText(raw.zillaParishad, 160),
+    schools,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+        ? raw.updatedAt.trim().slice(0, 64)
+        : new Date().toISOString(),
+  };
+}
+
+function sanitizeServerSessionEntry(raw: any): Record<string, any> {
+  return {
+    school: sanitizeShortText(raw?.school, 160),
+    text: String(raw?.text ?? '').trim().slice(0, 400),
+    workType: sanitizeShortText(raw?.workType, 160),
+    workText: String(raw?.workText ?? '').trim().slice(0, 400),
+  };
+}
+
+function sanitizeServerDiaryPayload(
+  raw: any,
+  year: number,
+  monthIndex: number
+): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.records)) return null;
+  const maxDays = new Date(year, monthIndex + 1, 0).getDate();
+  if (raw.records.length === 0 || raw.records.length > 31) return null;
+
+  const records = raw.records.slice(0, maxDays).map((rec: any, idx: number) => ({
+    daynum: Number.isInteger(rec?.daynum) ? rec.daynum : idx + 1,
+    dateLabel: sanitizeShortText(rec?.dateLabel, 48),
+    dayName: sanitizeShortText(rec?.dayName, 32),
+    isSunday: Boolean(rec?.isSunday),
+    isHoliday: Boolean(rec?.isHoliday),
+    holidayReason: sanitizeShortText(rec?.holidayReason, 200),
+    isSplit: Boolean(rec?.isSplit),
+    plannedMorning: sanitizeServerSessionEntry(rec?.plannedMorning),
+    plannedAfternoon: sanitizeServerSessionEntry(rec?.plannedAfternoon),
+    actualOverridden: Boolean(rec?.actualOverridden),
+    ...(rec?.actualIsHoliday !== undefined ? { actualIsHoliday: Boolean(rec.actualIsHoliday) } : {}),
+    ...(rec?.actualHolidayReason !== undefined
+      ? { actualHolidayReason: sanitizeShortText(rec.actualHolidayReason, 200) }
+      : {}),
+    ...(rec?.actualIsSplit !== undefined ? { actualIsSplit: Boolean(rec.actualIsSplit) } : {}),
+    actualMorning: sanitizeServerSessionEntry(rec?.actualMorning),
+    actualAfternoon: sanitizeServerSessionEntry(rec?.actualAfternoon),
+  }));
+
+  return {
+    year,
+    monthIndex,
+    monthName: sanitizeShortText(raw.monthName, 40),
+    updatedAt:
+      typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+        ? raw.updatedAt.trim().slice(0, 64)
+        : new Date().toISOString(),
+    records,
+  };
+}
+
+function requireMemberSyncSession(
+  req: express.Request,
+  res: express.Response,
+  isMutation = false
+): string | null {
+  const session = extractRequestSession(req);
+  if (!session || session.role !== 'member' || !session.phone) {
+    res.status(401).json({
+      status: 'error',
+      message: 'सत्र समाप्त झाले आहे. कृपया पुन्हा लॉगिन करा.',
+    });
+    return null;
+  }
+  const phone10 = normalizeMemberPhone10(session.phone);
+  if (phone10.length !== 10) {
+    res.status(401).json({
+      status: 'error',
+      message: 'अवैध सदस्य सत्र.',
+    });
+    return null;
+  }
+  // CSRF guard for cookie-based mutations when Bearer token header is absent
+  if (isMutation) {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      const hasXrw = String(req.headers['x-requested-with'] || '').trim().length > 0;
+      const origin = String(req.headers.origin || '').trim();
+      const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      let originHostMatches = false;
+      if (origin && expectedHost) {
+        try {
+          originHostMatches = new URL(origin).host === expectedHost;
+        } catch {
+          originHostMatches = false;
+        }
+      }
+      if (!hasXrw && !originHostMatches) {
+        res.status(403).json({
+          status: 'error',
+          message: 'सुरक्षा पडताळणी अयशस्वी.',
+        });
+        return null;
+      }
+    }
+  }
+  return phone10;
+}
+
+app.get('/api/kendra/state', async (req, res) => {
+  const phone10 = requireMemberSyncSession(req, res, false);
+  if (!phone10) return;
+
+  try {
+    let setup: Record<string, any> | null = null;
+    let diaries: Array<Record<string, any>> = [];
+
+    if (isMysqlActive()) {
+      [setup, diaries] = await Promise.all([
+        mysqlGetKendraSetup(phone10),
+        mysqlListKendraDiaries(phone10),
+      ]);
+    } else {
+      setup = mockKendraSetupStore.get(phone10) || null;
+      const prefix = `${phone10}_`;
+      for (const [key, val] of mockKendraDiaryStore.entries()) {
+        if (key.startsWith(prefix)) diaries.push(val);
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status: 'success', setup, diaries });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'डेटा लोड करताना त्रुटी आली.',
+    });
+  }
+});
+
+app.put('/api/kendra/setup', async (req, res) => {
+  const phone10 = requireMemberSyncSession(req, res, true);
+  if (!phone10) return;
+
+  const cleanSetup = sanitizeServerKendraSetup(req.body?.setup ?? req.body);
+  if (!cleanSetup) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'कृपया केंद्राचे नाव आणि वैध माहिती प्रविष्ट करा.',
+    });
+  }
+
+  try {
+    if (isMysqlActive()) {
+      await mysqlSaveKendraSetup(phone10, cleanSetup);
+    } else {
+      mockKendraSetupStore.set(phone10, cleanSetup);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status: 'success', setup: cleanSetup });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'केंद्र माहिती सर्व्हरवर जतन करताना त्रुटी आली.',
+    });
+  }
+});
+
+app.get('/api/kendra/diary/:year/:monthIndex', async (req, res) => {
+  const phone10 = requireMemberSyncSession(req, res, false);
+  if (!phone10) return;
+
+  const year = Number(req.params.year);
+  const monthIndex = Number(req.params.monthIndex);
+  if (!Number.isInteger(year) || year < 2020 || year > 2040 || !Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11) {
+    return res.status(400).json({ status: 'error', message: 'अवैध महिना किंवा वर्ष.' });
+  }
+
+  try {
+    const diary = isMysqlActive()
+      ? await mysqlGetKendraDiary(phone10, year, monthIndex)
+      : mockKendraDiaryStore.get(`${phone10}_${year}_${monthIndex}`) || null;
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status: 'success', diary });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'दैनंदिनी लोड करताना त्रुटी आली.',
+    });
+  }
+});
+
+app.put('/api/kendra/diary/:year/:monthIndex', async (req, res) => {
+  const phone10 = requireMemberSyncSession(req, res, true);
+  if (!phone10) return;
+
+  const year = Number(req.params.year);
+  const monthIndex = Number(req.params.monthIndex);
+  if (!Number.isInteger(year) || year < 2020 || year > 2040 || !Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11) {
+    return res.status(400).json({ status: 'error', message: 'अवैध महिना किंवा वर्ष.' });
+  }
+
+  const cleanDiary = sanitizeServerDiaryPayload(req.body?.diary ?? req.body, year, monthIndex);
+  if (!cleanDiary) {
+    return res.status(400).json({ status: 'error', message: 'अवैध दैनंदिनी माहिती.' });
+  }
+
+  try {
+    if (isMysqlActive()) {
+      await mysqlSaveKendraDiary(phone10, year, monthIndex, cleanDiary);
+    } else {
+      mockKendraDiaryStore.set(`${phone10}_${year}_${monthIndex}`, cleanDiary);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status: 'success', diary: cleanDiary });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'दैनंदिनी सर्व्हरवर जतन करताना त्रुटी आली.',
+    });
+  }
 });
 
 app.get('/api/appointment-letter/public', async (req, res) => {

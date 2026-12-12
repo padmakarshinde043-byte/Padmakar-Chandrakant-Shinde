@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   BookOpenCheck,
   CheckCircle2,
+  Cloud,
   Home,
   LogIn,
   LogOut,
+  RefreshCw,
   Settings2,
   ShieldCheck,
   Sparkles,
@@ -14,7 +16,16 @@ import {
   getKendraSetupStorageKey,
   MemberPortalProfile,
 } from '../utils/memberAuth';
-import { KendraSetupProfile, sanitizeSchoolsList } from '../utils/kendraDiary';
+import { KendraSetupProfile, sanitizeSchoolsList, StoredMonthDiary } from '../utils/kendraDiary';
+import {
+  cacheLocalDiaryForPhone,
+  fetchCloudKendraState,
+  mergeDiaryByUpdatedAt,
+  mergeSetupByUpdatedAt,
+  readAllLocalDiariesForPhone,
+  saveCloudKendraDiary,
+  saveCloudKendraSetup,
+} from '../utils/kendraSyncClient';
 import { KendraSetupForm } from './KendraSetupForm';
 import { KendraDainandiniForm } from './KendraDainandiniForm';
 import { toEnglishDigits } from '../utils/formatters';
@@ -54,16 +65,98 @@ export const KendraPortalTab: React.FC<KendraPortalTabProps> = ({
     member ? readStoredSetup(member.phone) : null
   );
   const [viewMode, setViewMode] = useState<PortalViewMode>('hub');
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const [syncMessage, setSyncMessage] = useState<string>('');
 
   useEffect(() => {
     if (!member) {
       setSetup(null);
       setViewMode('hub');
+      setCloudSyncStatus('idle');
+      setSyncMessage('');
       return;
     }
-    const loaded = readStoredSetup(member.phone);
-    setSetup(loaded);
+    const localSetup = readStoredSetup(member.phone);
+    setSetup(localSetup);
+    setCloudSyncStatus('idle');
+    setSyncMessage('');
   }, [member?.phone]);
+
+  /**
+   * Manual one-click cloud sync ("शाळांची नावे रिफ्रेश करा") — zero automatic DB polling.
+   * Pulls server setup & saved diaries in a single request; if server has no record yet
+   * and this device has local data (e.g. saved earlier on Laptop), uploads local data once.
+   */
+  const handleManualRefreshSync = async (): Promise<KendraSetupProfile | null> => {
+    if (!member || cloudSyncStatus === 'syncing') return setup;
+    setCloudSyncStatus('syncing');
+    setSyncMessage('');
+
+    const localSetup = readStoredSetup(member.phone);
+    const cloud = await fetchCloudKendraState();
+    if (!cloud.ok) {
+      setCloudSyncStatus('offline');
+      setSyncMessage('सर्व्हरशी संपर्क होऊ शकला नाही. कृपया इंटरनेट तपासा.');
+      return setup;
+    }
+
+    let resolvedSetup: KendraSetupProfile | null = localSetup;
+    const setupResolution = mergeSetupByUpdatedAt(cloud.setup, localSetup);
+    if (setupResolution.winner) {
+      resolvedSetup = setupResolution.winner;
+      setSetup(setupResolution.winner);
+      if (setupResolution.shouldCacheServer && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            getKendraSetupStorageKey(member.phone),
+            JSON.stringify(setupResolution.winner)
+          );
+        } catch {
+          // Ignore quota warnings
+        }
+      }
+      if (setupResolution.shouldPushLocal) {
+        await saveCloudKendraSetup(setupResolution.winner);
+      }
+    }
+
+    // Reconcile monthly diaries in the same manual sync action
+    const localDiaries = readAllLocalDiariesForPhone(member.phone);
+    const localMap = new Map<string, StoredMonthDiary>();
+    for (const d of localDiaries) {
+      localMap.set(`${d.year}_${d.monthIndex}`, d);
+    }
+    const serverMap = new Map<string, StoredMonthDiary>();
+    for (const d of cloud.diaries) {
+      serverMap.set(`${d.year}_${d.monthIndex}`, d);
+    }
+    const allKeys = new Set([...localMap.keys(), ...serverMap.keys()]);
+    for (const key of allKeys) {
+      const sDiary = serverMap.get(key) || null;
+      const lDiary = localMap.get(key) || null;
+      const res = mergeDiaryByUpdatedAt(sDiary, lDiary);
+      if (res.winner && res.shouldCacheServer) {
+        cacheLocalDiaryForPhone(member.phone, res.winner);
+      } else if (res.winner && res.shouldPushLocal) {
+        await saveCloudKendraDiary(res.winner);
+      }
+    }
+
+    setCloudSyncStatus('synced');
+    if (resolvedSetup) {
+      setSyncMessage(
+        setupResolution.shouldPushLocal
+          ? `तुमच्या ${resolvedSetup.schools.length} शाळा सर्व्हरवर सिंक केल्या! आता मोबाईलवर 'शाळांची नावे रिफ्रेश करा' क्लिक करा.`
+          : `सर्व्हरवरून केंद्र (${resolvedSetup.kendraName}) व ${resolvedSetup.schools.length} शाळा रिफ्रेश झाल्या!`
+      );
+    } else {
+      setSyncMessage(
+        'सर्व्हरवर अद्याप शाळांची माहिती सापडली नाही. लॅपटॉपवर जाऊन "माहिती सेव्ह करा" किंवा "शाळांची नावे रिफ्रेश करा" क्लिक करा.'
+      );
+    }
+    window.setTimeout(() => setSyncMessage(''), 5500);
+    return resolvedSetup;
+  };
 
   const handleOpenDainandini = () => {
     if (!setup || setup.schools.length === 0) {
@@ -73,7 +166,7 @@ export const KendraPortalTab: React.FC<KendraPortalTabProps> = ({
     }
   };
 
-  const handleSaveSetup = (nextSetup: KendraSetupProfile) => {
+  const handleSaveSetup = async (nextSetup: KendraSetupProfile) => {
     if (member && typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(
@@ -85,6 +178,28 @@ export const KendraPortalTab: React.FC<KendraPortalTabProps> = ({
       }
     }
     setSetup(nextSetup);
+    setCloudSyncStatus('syncing');
+    const syncRes = await saveCloudKendraSetup(nextSetup);
+    if (syncRes.ok) {
+      const authoritative = syncRes.setup || nextSetup;
+      setSetup(authoritative);
+      if (member && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            getKendraSetupStorageKey(member.phone),
+            JSON.stringify(authoritative)
+          );
+        } catch {
+          // Ignore quota warnings
+        }
+      }
+      setCloudSyncStatus('synced');
+      setSyncMessage('केंद्र व शाळा यादी सर्व्हरवर सेव्ह झाली!');
+      window.setTimeout(() => setSyncMessage(''), 3500);
+    } else {
+      setCloudSyncStatus('offline');
+      setSyncMessage(syncRes.message || 'सर्व्हर सिंक तात्पुरते उपलब्ध नाही.');
+    }
     setViewMode('dainandini');
   };
 
@@ -193,18 +308,45 @@ export const KendraPortalTab: React.FC<KendraPortalTabProps> = ({
                   {member.taluka ? ` · तालुका: ${member.taluka}` : ''}
                   {member.district ? ` · जिल्हा: ${member.district}` : ''}
                 </p>
+                <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                  {cloudSyncStatus === 'synced' && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>सिंक पूर्ण ✓</span>
+                    </span>
+                  )}
+                  {syncMessage && (
+                    <span className="text-xs font-bold text-[#0369a1]">{syncMessage}</span>
+                  )}
+                </div>
               </div>
 
-              {setup && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setViewMode('setup')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold cursor-pointer"
+                  onClick={() => void handleManualRefreshSync()}
+                  disabled={cloudSyncStatus === 'syncing'}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-[#0369a1] text-xs sm:text-sm font-extrabold cursor-pointer transition-colors"
                 >
-                  <Settings2 className="w-4 h-4 text-[#0369a1]" />
-                  <span>केंद्र व शाळा यादी संपादित करा ({setup.schools.length})</span>
+                  <RefreshCw
+                    className={`w-4 h-4 ${cloudSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {cloudSyncStatus === 'syncing' ? 'सिंक होत आहे...' : 'शाळांची नावे रिफ्रेश करा'}
+                  </span>
                 </button>
-              )}
+
+                {setup && (
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('setup')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs sm:text-sm font-bold cursor-pointer"
+                  >
+                    <Settings2 className="w-4 h-4 text-[#0369a1]" />
+                    <span>केंद्र व शाळा यादी संपादित करा ({setup.schools.length})</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Facilities Grid — First Facility: केंद्रप्रमुख दैनंदिनी */}
@@ -240,19 +382,40 @@ export const KendraPortalTab: React.FC<KendraPortalTabProps> = ({
                         ✓ केंद्र ({setup.kendraName}) व {setup.schools.length} शाळा नोंदवलेल्या आहेत.
                       </div>
                     ) : (
-                      <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                        प्रथम वापरापूर्वी आपले केंद्र व सर्व शाळांची नावे एकदाच नोंदवा.
+                      <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 space-y-1">
+                        <div>प्रथम वापरापूर्वी आपले केंद्र व सर्व शाळांची नावे एकदाच नोंदवा.</div>
+                        <div className="text-[11px] font-semibold text-slate-700">
+                          (लॅपटॉपवर आधी शाळा भरल्या असतील तर खालील &quot;शाळांची नावे रिफ्रेश करा&quot; वर क्लिक करा.)
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleOpenDainandini}
-                    className="mt-5 w-full py-3 px-4 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white font-extrabold text-sm sm:text-base cursor-pointer shadow-sm transition-colors"
-                  >
-                    {setup ? 'केंद्रप्रमुख दैनंदिनी उघडा →' : 'प्रारंभिक नोंदणी करून दैनंदिनी सुरू करा →'}
-                  </button>
+                  <div className="mt-5 space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleOpenDainandini}
+                      className="w-full py-3 px-4 rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white font-extrabold text-sm sm:text-base cursor-pointer shadow-sm transition-colors"
+                    >
+                      {setup ? 'केंद्रप्रमुख दैनंदिनी उघडा →' : 'प्रारंभिक नोंदणी करून दैनंदिनी सुरू करा →'}
+                    </button>
+
+                    {!setup && (
+                      <button
+                        type="button"
+                        onClick={() => void handleManualRefreshSync()}
+                        disabled={cloudSyncStatus === 'syncing'}
+                        className="w-full py-2.5 px-4 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-[#0369a1] font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <RefreshCw
+                          className={`w-4 h-4 ${cloudSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                        />
+                        <span>
+                          {cloudSyncStatus === 'syncing' ? 'सिंक होत आहे...' : 'शाळांची नावे रिफ्रेश करा'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Future placeholder card */}
@@ -289,6 +452,8 @@ export const KendraPortalTab: React.FC<KendraPortalTabProps> = ({
             setup={setup}
             onEditSetup={() => setViewMode('setup')}
             onSetupRestored={(nextSetup) => setSetup(nextSetup)}
+            onRefreshSync={handleManualRefreshSync}
+            isSyncing={cloudSyncStatus === 'syncing'}
           />
         )}
       </main>

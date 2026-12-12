@@ -21,7 +21,7 @@ import {
 interface KendraSetupFormProps {
   member: MemberPortalProfile;
   initialSetup: KendraSetupProfile | null;
-  onSave: (setup: KendraSetupProfile) => void;
+  onSave: (setup: KendraSetupProfile) => void | Promise<void>;
   onCancel?: () => void;
 }
 
@@ -55,6 +55,7 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
   const [showBulkBox, setShowBulkBox] = useState(false);
   const [bulkSchoolsText, setBulkSchoolsText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleDistrictChange = (val: string) => {
     setDistrict(val);
@@ -103,8 +104,9 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
     setSchools((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     setErrorMsg('');
 
     const cleanPhone = normalizeMemberPhone10(mobile);
@@ -135,17 +137,22 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
       return;
     }
 
-    onSave({
-      kendraPramukhName: kendraPramukhName.trim(),
-      mobile: cleanPhone,
-      kendraName: kendraName.trim(),
-      taluka: taluka.trim(),
-      district: district.trim(),
-      panchayatSamiti: panchayatSamiti.trim(),
-      zillaParishad: zillaParishad.trim(),
-      schools: finalSchools,
-      updatedAt: new Date().toISOString(),
-    });
+    setIsSaving(true);
+    try {
+      await onSave({
+        kendraPramukhName: kendraPramukhName.trim(),
+        mobile: cleanPhone,
+        kendraName: kendraName.trim(),
+        taluka: taluka.trim(),
+        district: district.trim(),
+        panchayatSamiti: panchayatSamiti.trim(),
+        zillaParishad: zillaParishad.trim(),
+        schools: finalSchools,
+        updatedAt: new Date().toISOString(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -161,7 +168,7 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
               केंद्र व शाळा माहिती नोंदणी
             </h2>
             <p className="text-xs sm:text-sm text-slate-200 mt-1">
-              ही माहिती एकदाच आपल्या मोबाईल/ब्राऊझरमध्ये सुरक्षित सेव्ह राहील. नंतर कधीही बदलता येईल.
+              ही माहिती आपल्या सदस्य खात्यात सुरक्षित सेव्ह राहील — लॅपटॉप आणि मोबाईल दोन्हीवर लॉगिन केल्यावर हीच यादी आपोआप दिसेल.
             </p>
           </div>
           {onCancel && (
@@ -428,10 +435,11 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
           )}
           <button
             type="submit"
-            className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-md cursor-pointer"
+            disabled={isSaving}
+            className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-sm sm:text-base inline-flex items-center gap-2 shadow-md cursor-pointer"
           >
             <CheckCircle2 className="w-5 h-5" />
-            <span>माहिती सेव्ह करा आणि दैनंदिनी उघडा</span>
+            <span>{isSaving ? 'सर्व डिव्हाइससाठी सेव्ह होत आहे...' : 'माहिती सेव्ह करा आणि दैनंदिनी उघडा'}</span>
           </button>
         </div>
       </form>

@@ -2489,3 +2489,136 @@ export async function mysqlSaveMemberResetOtp(
   });
 }
 
+// =========================================================================
+// 7. Kendra Portal Setup & Monthly Diary (Cross-Device Member Sync)
+// =========================================================================
+
+export async function mysqlGetKendraSetup(phone10: string): Promise<Record<string, any> | null> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return null;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT `setup_json`, `updated_at` FROM `kendra_setups` WHERE `phone` = ? LIMIT 1',
+      [clean10]
+    );
+    if (!rows.length || !rows[0].setup_json) return null;
+    try {
+      const parsed = JSON.parse(String(rows[0].setup_json));
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        ...parsed,
+        updatedAt: String(parsed.updatedAt || rows[0].updated_at || ''),
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
+export async function mysqlSaveKendraSetup(
+  phone10: string,
+  setupObj: Record<string, any>
+): Promise<void> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const updatedAt = String(setupObj.updatedAt || new Date().toISOString());
+    const payloadJson = JSON.stringify({ ...setupObj, updatedAt });
+    await pool.execute(
+      `INSERT INTO \`kendra_setups\` (phone, setup_json, updated_at)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         setup_json = VALUES(setup_json),
+         updated_at = VALUES(updated_at)`,
+      [clean10, payloadJson, updatedAt]
+    );
+  });
+}
+
+export async function mysqlGetKendraDiary(
+  phone10: string,
+  year: number,
+  monthIndex: number
+): Promise<Record<string, any> | null> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return null;
+  const docId = `${clean10}_${year}_${monthIndex}`;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT `diary_json`, `updated_at` FROM `kendra_diaries` WHERE `id` = ? AND `phone` = ? LIMIT 1',
+      [docId, clean10]
+    );
+    if (!rows.length || !rows[0].diary_json) return null;
+    try {
+      const parsed = JSON.parse(String(rows[0].diary_json));
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        ...parsed,
+        updatedAt: String(parsed.updatedAt || rows[0].updated_at || ''),
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
+export async function mysqlListKendraDiaries(phone10: string): Promise<Array<Record<string, any>>> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return [];
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT `diary_json`, `updated_at` FROM `kendra_diaries` WHERE `phone` = ? ORDER BY `diary_year` DESC, `diary_month` DESC',
+      [clean10]
+    );
+    const out: Array<Record<string, any>> = [];
+    for (const row of rows) {
+      if (!row.diary_json) continue;
+      try {
+        const parsed = JSON.parse(String(row.diary_json));
+        if (parsed && typeof parsed === 'object') {
+          out.push({
+            ...parsed,
+            updatedAt: String(parsed.updatedAt || row.updated_at || ''),
+          });
+        }
+      } catch {
+        // Ignore malformed legacy entry
+      }
+    }
+    return out;
+  });
+}
+
+export async function mysqlSaveKendraDiary(
+  phone10: string,
+  year: number,
+  monthIndex: number,
+  diaryObj: Record<string, any>
+): Promise<void> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return;
+  const docId = `${clean10}_${year}_${monthIndex}`;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const updatedAt = String(diaryObj.updatedAt || new Date().toISOString());
+    const payloadJson = JSON.stringify({ ...diaryObj, year, monthIndex, updatedAt });
+    await pool.execute(
+      `INSERT INTO \`kendra_diaries\` (id, phone, diary_year, diary_month, diary_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         diary_json = VALUES(diary_json),
+         updated_at = VALUES(updated_at)`,
+      [docId, clean10, year, monthIndex, payloadJson, updatedAt]
+    );
+  });
+}
+

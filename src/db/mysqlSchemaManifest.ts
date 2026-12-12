@@ -372,7 +372,7 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
   },
   {
     table: 'member_pins',
-    marathiLabel: 'सदस्य ४-अंकी पिन लॉगिन (member_pins)',
+    marathiLabel: 'सदस्य 4-अंकी पिन लॉगिन (member_pins)',
     primaryKey: 'phone',
     columns: [
       { name: 'phone', definition: 'VARCHAR(16) NOT NULL' },
@@ -382,6 +382,32 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
       { name: 'reset_otp_hash', definition: "VARCHAR(255) NOT NULL DEFAULT ''" },
       { name: 'reset_otp_expires_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
       { name: 'updated_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    ],
+  },
+  {
+    table: 'kendra_setups',
+    marathiLabel: 'केंद्र व शाळा यादी (kendra_setups)',
+    primaryKey: 'phone',
+    columns: [
+      { name: 'phone', definition: 'VARCHAR(16) NOT NULL' },
+      { name: 'setup_json', definition: 'LONGTEXT NULL' },
+      { name: 'updated_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    ],
+  },
+  {
+    table: 'kendra_diaries',
+    marathiLabel: 'केंद्रप्रमुख मासिक दैनंदिनी (kendra_diaries)',
+    primaryKey: 'id',
+    columns: [
+      { name: 'id', definition: 'VARCHAR(40) NOT NULL' },
+      { name: 'phone', definition: 'VARCHAR(16) NOT NULL' },
+      { name: 'diary_year', definition: 'INT NOT NULL' },
+      { name: 'diary_month', definition: 'TINYINT UNSIGNED NOT NULL' },
+      { name: 'diary_json', definition: 'LONGTEXT NULL' },
+      { name: 'updated_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    ],
+    indexes: [
+      { name: 'idx_kendra_diaries_phone', definition: 'INDEX `idx_kendra_diaries_phone` (`phone`)' },
     ],
   },
 ];

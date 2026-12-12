@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Calendar,
   Check,
+  Cloud,
   Download,
   Edit3,
   FileDown,
@@ -36,12 +37,18 @@ import {
 } from '../utils/kendraDiary';
 import { toEnglishDigits } from '../utils/formatters';
 import { generateKendraDiaryPdf } from '../utils/kendraDiaryPdf';
+import {
+  saveCloudKendraDiary,
+  saveCloudKendraSetup,
+} from '../utils/kendraSyncClient';
 
 interface KendraDainandiniFormProps {
   member: MemberPortalProfile;
   setup: KendraSetupProfile;
   onEditSetup: () => void;
   onSetupRestored: (nextSetup: KendraSetupProfile) => void;
+  onRefreshSync?: () => Promise<KendraSetupProfile | null>;
+  isSyncing?: boolean;
 }
 
 type ActiveDiaryTab = 'planned' | 'actual';
@@ -53,6 +60,8 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   setup,
   onEditSetup,
   onSetupRestored,
+  onRefreshSync,
+  isSyncing = false,
 }) => {
   const now = useMemo(() => new Date(), []);
   const [selectedMonth, setSelectedMonth] = useState<number>(() => now.getMonth());
@@ -67,39 +76,80 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   );
   const [saveToast, setSaveToast] = useState<string>('');
   const [actionNotice, setActionNotice] = useState<string>('');
+  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
   const [pdfProgressText, setPdfProgressText] = useState<string>('');
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const dropdownSchools = useMemo(() => buildAllDropdownSchools(setup), [setup]);
 
-  // Reload month records whenever member, month, or year changes
+  const buildPayload = (nextRecords: DiaryDayRecord[]): StoredMonthDiary => ({
+    year: selectedYear,
+    monthIndex: selectedMonth,
+    monthName: MARATHI_MONTHS[selectedMonth] || '',
+    updatedAt: new Date().toISOString(),
+    records: nextRecords,
+  });
+
+  // Load month records instantly from localStorage (zero automatic DB hits on mount/month change)
   useEffect(() => {
-    setRecords(loadOrCreateMonthRecords(member.phone, selectedYear, selectedMonth, setup.schools));
+    const localStored = readStoredMonthDiary(member.phone, selectedYear, selectedMonth);
+    setRecords(
+      localStored
+        ? localStored.records
+        : buildInitialMonthDiary(selectedYear, selectedMonth, setup.schools)
+    );
   }, [member.phone, selectedYear, selectedMonth]);
 
-  // Persist records automatically to localStorage whenever records change
-  const persistMonthRecords = (nextRecords: DiaryDayRecord[], showFlash = false) => {
+  // Save edits instantly to localStorage; push to cloud DB only when user clicks "जतन करा"
+  const persistMonthRecords = async (
+    nextRecords: DiaryDayRecord[],
+    showFlash = false,
+    syncToCloud = false
+  ) => {
     setRecords(nextRecords);
+    const payload = buildPayload(nextRecords);
+
     if (typeof window !== 'undefined') {
       try {
         const key = getKendraDiaryStorageKey(member.phone, selectedYear, selectedMonth);
-        const payload: StoredMonthDiary = {
-          year: selectedYear,
-          monthIndex: selectedMonth,
-          monthName: MARATHI_MONTHS[selectedMonth] || '',
-          updatedAt: new Date().toISOString(),
-          records: nextRecords,
-        };
         window.localStorage.setItem(key, JSON.stringify(payload));
-        if (showFlash) {
-          setSaveToast('दैनंदिनी सुरक्षित जतन केली!');
-          window.setTimeout(() => setSaveToast(''), 2500);
-        }
       } catch {
         setActionNotice('ब्राऊझर स्टोरेज भरले असल्यास कृपया बॅकअप डाऊनलोड करून घ्या.');
       }
+
+      if (syncToCloud) {
+        setCloudState('syncing');
+        const res = await saveCloudKendraDiary(payload);
+        if (res.ok) {
+          setCloudState('synced');
+          if (showFlash) {
+            setSaveToast('दैनंदिनी क्लाउडवर सुरक्षित जतन केली!');
+            window.setTimeout(() => setSaveToast(''), 2500);
+          }
+        } else {
+          setCloudState('offline');
+          if (showFlash) {
+            setSaveToast('स्थानिक डिव्हाइसवर जतन केली (ऑफलाइन)');
+            window.setTimeout(() => setSaveToast(''), 3000);
+          }
+        }
+      }
     }
+  };
+
+  const handleRefreshButtonClick = async () => {
+    if (!onRefreshSync) return;
+    const latestSetup = await onRefreshSync();
+    const effectiveSchools = latestSetup?.schools || setup.schools;
+    const localStored = readStoredMonthDiary(member.phone, selectedYear, selectedMonth);
+    setRecords(
+      localStored
+        ? localStored.records
+        : buildInitialMonthDiary(selectedYear, selectedMonth, effectiveSchools)
+    );
+    setSaveToast('शाळांची नावे व दैनंदिनी रिफ्रेश झाली!');
+    window.setTimeout(() => setSaveToast(''), 3000);
   };
 
   const handlePlannedDayUpdate = (
@@ -124,16 +174,16 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
 
   const handleResetActualToPlanned = (daynum: number) => {
     const next = records.map((rec) => (rec.daynum === daynum ? resetActualDayToPlanned(rec) : rec));
-    persistMonthRecords(next, true);
+    void persistMonthRecords(next, true, false);
   };
 
   const handleRedistributeSchools = () => {
     const next = redistributePlannedSchools(records, setup.schools);
-    persistMonthRecords(next);
+    void persistMonthRecords(next, false, false);
     setActionNotice(
-      `केंद्रातील ${setup.schools.length} शाळा रविवार व सुट्ट्या सोडून नियोजित भेटीत क्रमाने भरल्या आहेत.`
+      `केंद्रातील ${setup.schools.length} शाळा रविवार व सुट्ट्या सोडून नियोजित भेटीत क्रमाने भरल्या आहेत. सर्व्हरवर सेव्ह करण्यासाठी 'जतन करा' दाबा.`
     );
-    window.setTimeout(() => setActionNotice(''), 4000);
+    window.setTimeout(() => setActionNotice(''), 4500);
   };
 
   const handleExportCsv = () => {
@@ -208,12 +258,15 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
       };
       window.localStorage.setItem(getKendraSetupStorageKey(member.phone), JSON.stringify(cleanSetup));
       onSetupRestored(cleanSetup);
+      await saveCloudKendraSetup(cleanSetup);
 
       if (parsed.months && typeof parsed.months === 'object') {
         for (const [, val] of Object.entries(parsed.months)) {
           if (val && typeof val.year === 'number' && typeof val.monthIndex === 'number' && Array.isArray(val.records)) {
+            const stamped = { ...val, updatedAt: new Date().toISOString() };
             const targetKey = getKendraDiaryStorageKey(member.phone, val.year, val.monthIndex);
-            window.localStorage.setItem(targetKey, JSON.stringify(val));
+            window.localStorage.setItem(targetKey, JSON.stringify(stamped));
+            await saveCloudKendraDiary(stamped);
           }
         }
       }
@@ -221,7 +274,8 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
       setRecords(
         loadOrCreateMonthRecords(member.phone, selectedYear, selectedMonth, cleanSetup.schools)
       );
-      setSaveToast('बॅकअप यशस्वीरीत्या रिस्टोअर केला!');
+      setCloudState('synced');
+      setSaveToast('बॅकअप यशस्वीरीत्या रिस्टोअर आणि क्लाउडवर सिंक केला!');
       window.setTimeout(() => setSaveToast(''), 3000);
     } catch {
       setActionNotice('बॅकअप फाईल वाचताना त्रुटी आली.');
@@ -241,7 +295,7 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
 
   const handleDownloadPdf = async () => {
     if (isGeneratingPdf) return;
-    persistMonthRecords(records, false);
+    void persistMonthRecords(records, false, false);
     setIsGeneratingPdf(true);
     setActionNotice('');
     setPdfProgressText('4 पानांची Black & White PDF तयार होत आहे...');
@@ -281,11 +335,34 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {(cloudState === 'syncing' || isSyncing) && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-50 text-[#0369a1] text-xs font-bold border border-sky-200">
+                <RefreshCw className="w-3 h-3 animate-spin" />
+                <span>सिंक होत आहे...</span>
+              </span>
+            )}
+            {cloudState === 'synced' && !saveToast && !isSyncing && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
+                <Cloud className="w-3.5 h-3.5" />
+                <span>क्लाउड सिंक ✓</span>
+              </span>
+            )}
             {saveToast && (
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold border border-emerald-300">
                 <Check className="w-3.5 h-3.5" />
                 <span>{saveToast}</span>
               </span>
+            )}
+            {onRefreshSync && (
+              <button
+                type="button"
+                onClick={() => void handleRefreshButtonClick()}
+                disabled={isSyncing}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 border border-emerald-300 text-xs sm:text-sm font-extrabold cursor-pointer transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>शाळांची नावे रिफ्रेश करा</span>
+              </button>
             )}
             <button
               type="button"
@@ -442,7 +519,7 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => persistMonthRecords(records, true)}
+                onClick={() => void persistMonthRecords(records, true, true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
               >
                 <Save className="w-4 h-4" />
@@ -835,12 +912,11 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   );
 };
 
-function loadOrCreateMonthRecords(
+function readStoredMonthDiary(
   phone: string,
   year: number,
-  monthIndex: number,
-  schools: string[]
-): DiaryDayRecord[] {
+  monthIndex: number
+): StoredMonthDiary | null {
   const expectedDays = new Date(year, monthIndex + 1, 0).getDate();
   if (typeof window !== 'undefined') {
     try {
@@ -849,13 +925,24 @@ function loadOrCreateMonthRecords(
       if (raw) {
         const parsed = JSON.parse(raw) as StoredMonthDiary;
         if (Array.isArray(parsed?.records) && parsed.records.length === expectedDays) {
-          return parsed.records;
+          return parsed;
         }
       }
     } catch {
       // Fallback to fresh generated month
     }
   }
+  return null;
+}
+
+function loadOrCreateMonthRecords(
+  phone: string,
+  year: number,
+  monthIndex: number,
+  schools: string[]
+): DiaryDayRecord[] {
+  const stored = readStoredMonthDiary(phone, year, monthIndex);
+  if (stored) return stored.records;
   return buildInitialMonthDiary(year, monthIndex, schools);
 }
 
@@ -1110,7 +1197,7 @@ const PrintHalfPage: React.FC<{
           </div>
           <div className="text-center">
             <div className="h-6 border-b border-black w-44 mx-auto mb-1" />
-            <div>गटशिक्षणाधिकारी स्वाक्षरी</div>
+            <div>शिक्षण विस्तार अधिकारी स्वाक्षरी</div>
             <div className="text-[9.5px] font-normal text-black">{toEnglishDigits(setup.panchayatSamiti)}</div>
           </div>
         </div>
