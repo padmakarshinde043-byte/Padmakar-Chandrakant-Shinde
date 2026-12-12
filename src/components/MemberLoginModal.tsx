@@ -124,7 +124,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
     setInfoMsg('');
     const phone10 = normalizeMemberPhone10(phoneInput);
     if (phone10.length !== 10) {
-      setErrorMsg('कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.');
+      setErrorMsg('कृपया वैध 10 अंकी मोबाईल क्रमांक प्रविष्ट करा.');
       return;
     }
 
@@ -168,11 +168,11 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
     const p1 = normalizeFourDigitPin(pinInput);
     const p2 = normalizeFourDigitPin(confirmPinInput);
     if (!isValidFourDigitPinFormat(p1)) {
-      setErrorMsg('कृपया ४ अंकी संख्यात्मक पिन प्रविष्ट करा.');
+      setErrorMsg('कृपया 4 अंकी संख्यात्मक पिन प्रविष्ट करा.');
       return;
     }
     if (p1 !== p2) {
-      setErrorMsg('दोन्ही ठिकाणी टाकलेला ४ अंकी पिन सारखा नाही.');
+      setErrorMsg('दोन्ही ठिकाणी टाकलेला 4 अंकी पिन सारखा नाही.');
       return;
     }
 
@@ -199,7 +199,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
     setErrorMsg('');
     const p1 = normalizeFourDigitPin(pinInput);
     if (!isValidFourDigitPinFormat(p1)) {
-      setErrorMsg('कृपया आपला ४ अंकी पिन टाका.');
+      setErrorMsg('कृपया आपला 4 अंकी पिन टाका.');
       return;
     }
 
@@ -243,7 +243,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
         setErrorMsg(data.message || 'OTP पाठवता आला नाही.');
         return;
       }
-      setInfoMsg(data.message || 'आपल्या ईमेलवर ६ अंकी OTP पाठवला आहे.');
+      setInfoMsg(data.message || 'आपल्या ईमेलवर 6 अंकी OTP पाठवला आहे.');
       if (data.previewOtp) {
         setPreviewOtpHint(data.previewOtp);
       }
@@ -262,11 +262,11 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
     const p1 = normalizeFourDigitPin(pinInput);
     const p2 = normalizeFourDigitPin(confirmPinInput);
     if (!/^\d{6}$/.test(otp6)) {
-      setErrorMsg('कृपया ईमेलवर आलेला ६ अंकी OTP टाका.');
+      setErrorMsg('कृपया ईमेलवर आलेला 6 अंकी OTP टाका.');
       return;
     }
     if (!isValidFourDigitPinFormat(p1) || p1 !== p2) {
-      setErrorMsg('कृपया दोन्ही ठिकाणी सारखा नवीन ४ अंकी पिन टाका.');
+      setErrorMsg('कृपया दोन्ही ठिकाणी सारखा नवीन 4 अंकी पिन टाका.');
       return;
     }
 
@@ -404,7 +404,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
                   htmlFor="member-login-phone"
                   className="block text-sm font-bold text-[#0b1e36] mb-1.5"
                 >
-                  महासंघाकडे नोंदणीकृत मोबाईल क्रमांक (१० अंकी)
+                  महासंघाकडे नोंदणीकृत मोबाईल क्रमांक (10 अंकी)
                 </label>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -480,13 +480,13 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
               <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs sm:text-sm font-semibold flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
                 <span>
-                  आपले सदस्यत्व पडताळले आहे! आपण प्रथमच लॉगिन करत असल्यामुळे कृपया सुरक्षिततेसाठी आपला नवीन <strong>४ अंकी पिन</strong> तयार करा.
+                  आपले सदस्यत्व पडताळले आहे! आपण प्रथमच लॉगिन करत असल्यामुळे कृपया सुरक्षिततेसाठी आपला नवीन <strong>4 अंकी पिन</strong> तयार करा.
                 </span>
               </div>
 
               <div>
                 <label className="block text-sm font-bold text-[#0b1e36] mb-1">
-                  नवीन ४ अंकी पिन तयार करा
+                  नवीन 4 अंकी पिन तयार करा
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -513,7 +513,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
 
               <div>
                 <label className="block text-sm font-bold text-[#0b1e36] mb-1">
-                  ४ अंकी पिनची पुष्टी करा (पुन्हा टाका)
+                  4 अंकी पिनची पुष्टी करा (पुन्हा टाका)
                 </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -553,7 +553,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
             <form onSubmit={handleLoginPin} className="space-y-4">
               <div>
                 <label className="block text-sm font-bold text-[#0b1e36] mb-1.5">
-                  आपला ४ अंकी लॉगिन पिन प्रविष्ट करा
+                  आपला 4 अंकी लॉगिन पिन प्रविष्ट करा
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -616,7 +616,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-semibold leading-snug">
                 {hasRegisteredEmail ? (
                   <>
-                    आपला नोंदणीकृत ईमेल आयडी (<strong>{maskedEmail}</strong>) टाकून ६ अंकी OTP मिळवा आणि पिन रिसेट करा.
+                    आपला नोंदणीकृत ईमेल आयडी (<strong>{maskedEmail}</strong>) टाकून 6 अंकी OTP मिळवा आणि पिन रिसेट करा.
                   </>
                 ) : (
                   <>
@@ -690,7 +690,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
 
               <div>
                 <label className="block text-sm font-bold text-[#0b1e36] mb-1">
-                  ईमेलवर आलेला ६ अंकी OTP
+                  ईमेलवर आलेला 6 अंकी OTP
                 </label>
                 <input
                   type="text"
@@ -706,7 +706,7 @@ export const MemberLoginModal: React.FC<MemberLoginModalProps> = ({
 
               <div>
                 <label className="block text-sm font-bold text-[#0b1e36] mb-1">
-                  नवीन ४ अंकी पिन
+                  नवीन 4 अंकी पिन
                 </label>
                 <input
                   type={showPin ? 'text' : 'password'}

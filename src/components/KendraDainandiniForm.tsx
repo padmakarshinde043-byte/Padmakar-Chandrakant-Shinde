@@ -5,8 +5,8 @@ import {
   Check,
   Download,
   Edit3,
+  FileDown,
   FileSpreadsheet,
-  Printer,
   RefreshCw,
   RotateCcw,
   Save,
@@ -35,6 +35,7 @@ import {
   WORK_TYPE_OPTIONS,
 } from '../utils/kendraDiary';
 import { toEnglishDigits } from '../utils/formatters';
+import { generateKendraDiaryPdf } from '../utils/kendraDiaryPdf';
 
 interface KendraDainandiniFormProps {
   member: MemberPortalProfile;
@@ -66,6 +67,8 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   );
   const [saveToast, setSaveToast] = useState<string>('');
   const [actionNotice, setActionNotice] = useState<string>('');
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
+  const [pdfProgressText, setPdfProgressText] = useState<string>('');
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const dropdownSchools = useMemo(() => buildAllDropdownSchools(setup), [setup]);
@@ -236,9 +239,30 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   const page1Days = useMemo(() => records.slice(0, 16), [records]);
   const page2Days = useMemo(() => records.slice(16), [records]);
 
-  const handlePrint = () => {
+  const handleDownloadPdf = async () => {
+    if (isGeneratingPdf) return;
     persistMonthRecords(records, false);
-    window.print();
+    setIsGeneratingPdf(true);
+    setActionNotice('');
+    setPdfProgressText('4 पानांची Black & White PDF तयार होत आहे...');
+    try {
+      await generateKendraDiaryPdf({
+        setup,
+        year: selectedYear,
+        monthIndex: selectedMonth,
+        records,
+        onProgress: (label) => setPdfProgressText(label),
+      });
+      setSaveToast('4 पानांची B&W PDF डाऊनलोड झाली!');
+      window.setTimeout(() => setSaveToast(''), 3000);
+    } catch (err: any) {
+      setActionNotice(
+        'PDF तयार करताना तांत्रिक अडचण आली: ' + (err?.message || 'कृपया पुन्हा प्रयत्न करा.')
+      );
+    } finally {
+      setIsGeneratingPdf(false);
+      setPdfProgressText('');
+    }
   };
 
   return (
@@ -346,7 +370,7 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
           </div>
         </div>
 
-        {/* Two Top Tabs: १. नियोजित शाळा भेटी & २. प्रत्यक्ष शाळा भेटी */}
+        {/* Two Top Tabs: 1. नियोजित शाळा भेटी & 2. प्रत्यक्ष शाळा भेटी */}
         <div className="px-3 sm:px-5 pt-3 bg-slate-100/70 border-b border-slate-200">
           <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3" role="tablist">
             <button
@@ -360,9 +384,9 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
                   : 'bg-slate-200/70 text-slate-600 border-slate-300 hover:bg-white/60'
               }`}
             >
-              <span>१. नियोजित शाळा भेटी</span>
+              <span>1. नियोजित शाळा भेटी</span>
               <span className="hidden sm:inline text-[11px] px-2 py-0.5 rounded-full bg-sky-100 text-[#0369a1]">
-                पृष्ठ १-२
+                पृष्ठ 1-2
               </span>
             </button>
 
@@ -377,14 +401,14 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
                   : 'bg-slate-200/70 text-slate-600 border-slate-300 hover:bg-white/60'
               }`}
             >
-              <span>२. प्रत्यक्ष शाळा भेटी</span>
+              <span>2. प्रत्यक्ष शाळा भेटी</span>
               {overriddenCount > 0 ? (
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                   {overriddenCount} बदल
                 </span>
               ) : (
                 <span className="hidden sm:inline text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                  पृष्ठ ३-४
+                  पृष्ठ 3-4
                 </span>
               )}
             </button>
@@ -438,11 +462,16 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
 
               <button
                 type="button"
-                onClick={handlePrint}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+                onClick={handleDownloadPdf}
+                disabled={isGeneratingPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0b1e36] hover:bg-slate-800 disabled:opacity-70 text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
               >
-                <Printer className="w-4 h-4" />
-                <span>प्रिंट करा (४ पाने PDF)</span>
+                <FileDown className="w-4 h-4" />
+                <span>
+                  {isGeneratingPdf
+                    ? pdfProgressText || '4 पानांची PDF तयार होत आहे...'
+                    : '4 पानांची PDF डाऊनलोड करा (B&W)'}
+                </span>
               </button>
 
               <button
@@ -754,16 +783,15 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
       </div>
 
       {/* =====================================================================
-          Strict 4-Page A4 Portrait Print Output (Pages 1-2 Planned, Pages 3-4 Actual)
-          Hidden on screen, printed cleanly when clicking "प्रिंट करा"
+          Strict 4-Page Black & White A4 Portrait Print Output (Fallback Ctrl+P)
           ===================================================================== */}
       <div className="kendra-diary-print-sheet hidden print:block">
         <PrintHalfPage
           setup={setup}
           monthName={monthName}
           year={selectedYear}
-          sectionLabel="विभाग १: नियोजित शाळा भेटी"
-          pageBadge="पृष्ठ १ / ४ (दि. १ ते १६)"
+          sectionLabel="विभाग 1: नियोजित शाळा भेटी"
+          pageBadge="पृष्ठ 1 / 4 (दि. 1 ते 16)"
           mode="planned"
           rows={page1Days}
           showSignature={false}
@@ -773,8 +801,8 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
           setup={setup}
           monthName={monthName}
           year={selectedYear}
-          sectionLabel="विभाग १: नियोजित शाळा भेटी"
-          pageBadge={`पृष्ठ २ / ४ (दि. १७ ते ${records.length})`}
+          sectionLabel="विभाग 1: नियोजित शाळा भेटी"
+          pageBadge={`पृष्ठ 2 / 4 (दि. 17 ते ${records.length})`}
           mode="planned"
           rows={page2Days}
           showSignature={true}
@@ -784,8 +812,8 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
           setup={setup}
           monthName={monthName}
           year={selectedYear}
-          sectionLabel="विभाग २: प्रत्यक्ष शाळा भेटी"
-          pageBadge="पृष्ठ ३ / ४ (दि. १ ते १६)"
+          sectionLabel="विभाग 2: प्रत्यक्ष शाळा भेटी"
+          pageBadge="पृष्ठ 3 / 4 (दि. 1 ते 16)"
           mode="actual"
           rows={page1Days}
           showSignature={false}
@@ -795,8 +823,8 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
           setup={setup}
           monthName={monthName}
           year={selectedYear}
-          sectionLabel="विभाग २: प्रत्यक्ष शाळा भेटी"
-          pageBadge={`पृष्ठ ४ / ४ (दि. १७ ते ${records.length})`}
+          sectionLabel="विभाग 2: प्रत्यक्ष शाळा भेटी"
+          pageBadge={`पृष्ठ 4 / 4 (दि. 17 ते ${records.length})`}
           mode="actual"
           rows={page2Days}
           showSignature={true}
@@ -954,45 +982,48 @@ const PrintHalfPage: React.FC<{
 }) => {
   return (
     <section
-      className={`kendra-print-page bg-white text-slate-900 ${
+      className={`kendra-print-page bg-white text-black ${
         pageBreakAfter ? 'kendra-print-break' : ''
       }`}
     >
-      {/* Compact Print Page Header */}
-      <div className="border-b-2 border-[#0369a1] pb-1 mb-1.5 flex items-center justify-between gap-2">
-        <div className="text-[14px] font-extrabold text-[#075985]">
+      {/* Compact Black & White Print Page Header */}
+      <div className="border-b-2 border-black pb-1 mb-1.5 flex items-center justify-between gap-2">
+        <div className="text-[14px] font-extrabold text-black">
           समूह साधन केंद्र समन्वयक मासिक दैनंदिनी — {sectionLabel}
         </div>
-        <div className="text-[10px] font-bold text-slate-600">{pageBadge}</div>
+        <div className="text-[10px] font-bold text-black">{pageBadge}</div>
       </div>
 
-      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 bg-slate-50 border border-slate-300 rounded px-2 py-1 mb-1.5 text-[10.5px] leading-tight">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 bg-neutral-100 border border-black rounded px-2 py-1 mb-1.5 text-[10.5px] leading-tight text-black">
         <div>
-          <strong className="text-[#075985]">माहे:</strong> {monthName} {year} |{' '}
-          <strong className="text-[#075985]">केंद्र:</strong> {setup.kendraName}
+          <strong>माहे:</strong> {monthName} {year} | <strong>केंद्र:</strong>{' '}
+          {toEnglishDigits(setup.kendraName)}
         </div>
         <div>
-          <strong className="text-[#075985]">केंद्रप्रमुख:</strong> {setup.kendraPramukhName} ({toEnglishDigits(setup.mobile)})
+          <strong>केंद्रप्रमुख:</strong> {toEnglishDigits(setup.kendraPramukhName)} (
+          {toEnglishDigits(setup.mobile)})
         </div>
         <div>
-          <strong className="text-[#075985]">पंचायत समिती:</strong> {setup.panchayatSamiti} ({setup.taluka})
+          <strong>पंचायत समिती:</strong> {toEnglishDigits(setup.panchayatSamiti)} (
+          {toEnglishDigits(setup.taluka)})
         </div>
         <div>
-          <strong className="text-[#075985]">जिल्हा परिषद:</strong> {setup.zillaParishad} ({setup.district})
+          <strong>जिल्हा परिषद:</strong> {toEnglishDigits(setup.zillaParishad)} (
+          {toEnglishDigits(setup.district)})
         </div>
       </div>
 
-      {/* Print Table */}
-      <table className="kendra-print-table w-full border-collapse">
+      {/* Black & White Print Table */}
+      <table className="kendra-print-table w-full border-collapse text-black">
         <thead>
-          <tr className="bg-[#0369a1] text-white text-[10.5px]">
-            <th className="border border-slate-400 px-1.5 py-1 w-[17%] text-center font-bold">
+          <tr className="bg-neutral-200 text-black text-[10.5px]">
+            <th className="border border-black px-1.5 py-1 w-[17%] text-center font-bold">
               दिनांक व वार
             </th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[44%] text-center font-bold">
+            <th className="border border-black px-1.5 py-1 w-[44%] text-center font-bold">
               {mode === 'planned' ? 'नियोजित शाळा भेट' : 'प्रत्यक्ष शाळा भेट'}
             </th>
-            <th className="border border-slate-400 px-1.5 py-1 w-[39%] text-center font-bold">
+            <th className="border border-black px-1.5 py-1 w-[39%] text-center font-bold">
               {mode === 'planned' ? 'नियोजित कामाचे स्वरूप' : 'प्रत्यक्ष कामाचे स्वरूप'}
             </th>
           </tr>
@@ -1011,15 +1042,15 @@ const PrintHalfPage: React.FC<{
 
             if (eff.isHoliday) {
               return (
-                <tr key={rec.daynum} className="kendra-print-row bg-red-50">
-                  <td className="border border-slate-300 px-1.5 py-1 text-center font-bold text-[10px]">
-                    {rec.dateLabel} ({rec.dayName})
+                <tr key={rec.daynum} className="kendra-print-row bg-neutral-100">
+                  <td className="border border-black px-1.5 py-1 text-center font-bold text-[10px]">
+                    {toEnglishDigits(rec.dateLabel)} ({rec.dayName})
                   </td>
                   <td
                     colSpan={2}
-                    className="border border-slate-300 px-2 py-1 text-[10.5px] font-bold text-red-700"
+                    className="border border-black px-2 py-1 text-[10.5px] font-bold text-black"
                   >
-                    सुट्टी: {eff.holidayReason || 'सार्वजनिक सुट्टी'}
+                    सुट्टी: {toEnglishDigits(eff.holidayReason || 'सार्वजनिक सुट्टी')}
                   </td>
                 </tr>
               );
@@ -1032,36 +1063,36 @@ const PrintHalfPage: React.FC<{
 
             return (
               <tr key={rec.daynum} className="kendra-print-row">
-                <td className="border border-slate-300 px-1.5 py-1 text-center font-bold text-[10px]">
-                  {rec.dateLabel}
+                <td className="border border-black px-1.5 py-1 text-center font-bold text-[10px]">
+                  {toEnglishDigits(rec.dateLabel)}
                   <br />({rec.dayName})
                 </td>
-                <td className="border border-slate-300 px-1.5 py-1 text-[10.5px] leading-snug">
+                <td className="border border-black px-1.5 py-1 text-[10.5px] leading-snug">
                   {eff.isSplit ? (
                     <>
                       <div>
-                        <strong>सकाळ:</strong> {morningSchool || '-'}
+                        <strong>सकाळ:</strong> {toEnglishDigits(morningSchool || '-')}
                       </div>
-                      <div className="border-t border-dotted border-slate-300 mt-0.5 pt-0.5">
-                        <strong>दुपार:</strong> {afternoonSchool || '-'}
+                      <div className="border-t border-dotted border-black mt-0.5 pt-0.5">
+                        <strong>दुपार:</strong> {toEnglishDigits(afternoonSchool || '-')}
                       </div>
                     </>
                   ) : (
-                    <div>{morningSchool || '-'}</div>
+                    <div>{toEnglishDigits(morningSchool || '-')}</div>
                   )}
                 </td>
-                <td className="border border-slate-300 px-1.5 py-1 text-[10.5px] leading-snug">
+                <td className="border border-black px-1.5 py-1 text-[10.5px] leading-snug">
                   {eff.isSplit ? (
                     <>
                       <div>
-                        <strong>सकाळ:</strong> {morningWork || '-'}
+                        <strong>सकाळ:</strong> {toEnglishDigits(morningWork || '-')}
                       </div>
-                      <div className="border-t border-dotted border-slate-300 mt-0.5 pt-0.5">
-                        <strong>दुपार:</strong> {afternoonWork || '-'}
+                      <div className="border-t border-dotted border-black mt-0.5 pt-0.5">
+                        <strong>दुपार:</strong> {toEnglishDigits(afternoonWork || '-')}
                       </div>
                     </>
                   ) : (
-                    <div>{morningWork || '-'}</div>
+                    <div>{toEnglishDigits(morningWork || '-')}</div>
                   )}
                 </td>
               </tr>
@@ -1071,16 +1102,16 @@ const PrintHalfPage: React.FC<{
       </table>
 
       {showSignature && (
-        <div className="mt-4 pt-2 flex items-end justify-between text-[11px] font-bold text-slate-800">
+        <div className="mt-4 pt-2 flex items-end justify-between text-[11px] font-bold text-black">
           <div className="text-center">
-            <div className="h-6" />
+            <div className="h-6 border-b border-black w-44 mx-auto mb-1" />
             <div>केंद्रप्रमुख स्वाक्षरी व शिक्का</div>
-            <div className="text-[9.5px] font-normal text-slate-600">{setup.kendraName}</div>
+            <div className="text-[9.5px] font-normal text-black">{toEnglishDigits(setup.kendraName)}</div>
           </div>
           <div className="text-center">
-            <div className="h-6" />
+            <div className="h-6 border-b border-black w-44 mx-auto mb-1" />
             <div>गटशिक्षणाधिकारी स्वाक्षरी</div>
-            <div className="text-[9.5px] font-normal text-slate-600">{setup.panchayatSamiti}</div>
+            <div className="text-[9.5px] font-normal text-black">{toEnglishDigits(setup.panchayatSamiti)}</div>
           </div>
         </div>
       )}

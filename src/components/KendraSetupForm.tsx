@@ -113,7 +113,7 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
       return;
     }
     if (cleanPhone.length !== 10) {
-      setErrorMsg('कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.');
+      setErrorMsg('कृपया वैध 10 अंकी मोबाईल क्रमांक प्रविष्ट करा.');
       return;
     }
     if (!kendraName.trim() || !taluka.trim() || !district.trim()) {
@@ -187,7 +187,7 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-[#0b1e36] font-extrabold text-base border-b border-slate-200 pb-2">
             <Building2 className="w-4 h-4 text-[#0369a1]" />
-            <span>१. केंद्रप्रमुख व कार्यालयीन माहिती</span>
+            <span>1. केंद्रप्रमुख व कार्यालयीन माहिती</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -216,7 +216,7 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
                 maxLength={14}
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
-                placeholder="१० अंकी मोबाईल क्रमांक"
+                placeholder="10 अंकी मोबाईल क्रमांक"
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:border-[#0369a1] outline-hidden text-sm font-mono font-bold"
               />
             </div>
@@ -298,7 +298,7 @@ export const KendraSetupForm: React.FC<KendraSetupFormProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
             <div className="flex items-center gap-2 text-[#0b1e36] font-extrabold text-base">
               <School className="w-4 h-4 text-[#0369a1]" />
-              <span>२. केंद्रातील सर्व शाळांची मराठीत नावे (जिल्हा परिषद व अनुदानित सर्व)</span>
+              <span>2. केंद्रातील सर्व शाळांची मराठीत नावे (जिल्हा परिषद व अनुदानित सर्व)</span>
             </div>
             <button
               type="button"

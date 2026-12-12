@@ -80,6 +80,9 @@ h1, h2, h3, .serif-marathi {
     page: kendraDiaryPage;
     display: block !important;
     width: 100% !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+    filter: grayscale(100%);
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

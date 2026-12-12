@@ -5379,12 +5379,12 @@ function buildMemberPinResetEmailHtml(params: {
       <div style="padding: 22px 20px; line-height: 1.7; font-size: 14.5px;">
         <p style="margin: 0 0 12px 0; font-weight: 700; color: #193568;">सप्रेम नमस्कार ${escapeEmailHtml(params.fullName)},</p>
         <p style="margin: 0 0 16px 0; color: #334155;">
-          केंद्रप्रमुख सुविधा केंद्र लॉगिनसाठी नवीन ४ अंकी पिन सेट करण्याकरिता आपला ६ अंकी सुरक्षित OTP खालीलप्रमाणे आहे:
+          केंद्रप्रमुख सुविधा केंद्र लॉगिनसाठी नवीन 4 अंकी पिन सेट करण्याकरिता आपला 6 अंकी सुरक्षित OTP खालीलप्रमाणे आहे:
         </p>
         <div style="background: #eff6ff; border: 2px dashed #0284c7; border-radius: 12px; padding: 16px; text-align: center; margin-bottom: 16px;">
           <div style="font-size: 12px; font-weight: 700; color: #0369a1; margin-bottom: 4px;">ओटीपी कोड (OTP)</div>
           <div style="font-size: 32px; font-weight: 900; letter-spacing: 8px; font-family: monospace; color: #0b1e36;">${escapeEmailHtml(params.otp)}</div>
-          <div style="font-size: 12px; color: #475569; margin-top: 6px;">हा OTP पुढील १५ मिनिटांपर्यंत वैध आहे.</div>
+          <div style="font-size: 12px; color: #475569; margin-top: 6px;">हा OTP पुढील 15 मिनिटांपर्यंत वैध आहे.</div>
         </div>
         ${params.memberNumber ? `<p style="margin: 0 0 8px 0; font-size: 13px; color: #475569;">सदस्य क्रमांक: <strong>${escapeEmailHtml(params.memberNumber)}</strong></p>` : ''}
         <p style="margin: 0; font-size: 12.5px; color: #64748b;">हा OTP कोणाशीही शेअर करू नका. आपण विनंती केली नसल्यास हा ईमेल दुर्लक्षित करा.</p>
@@ -5399,7 +5399,7 @@ app.post('/api/member-auth/check', async (req, res) => {
     if (phone10.length !== 10) {
       return res.status(400).json({
         status: 'error',
-        message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.',
+        message: 'कृपया वैध 10 अंकी मोबाईल क्रमांक प्रविष्ट करा.',
       });
     }
 
@@ -5451,15 +5451,15 @@ app.post('/api/member-auth/setup-pin', async (req, res) => {
     const confirmPin = normalizeFourDigitPin(req.body?.confirmPin);
 
     if (phone10.length !== 10) {
-      return res.status(400).json({ status: 'error', message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध 10 अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
     }
     if (!isValidFourDigitPinFormat(pin) || pin !== confirmPin) {
-      return res.status(400).json({ status: 'error', message: 'दोन्ही ठिकाणी सारखा ४ अंकी पिन प्रविष्ट करा.' });
+      return res.status(400).json({ status: 'error', message: 'दोन्ही ठिकाणी सारखा 4 अंकी पिन प्रविष्ट करा.' });
     }
 
     const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
     if (!checkMemberAuthRateLimit(`m-setup:${clientIp}:${phone10}`, 15, 15 * 60 * 1000)) {
-      return res.status(429).json({ status: 'error', message: 'अनेक वेळा प्रयत्न झाले आहेत. कृपया १५ मिनिटांनंतर प्रयत्न करा.' });
+      return res.status(429).json({ status: 'error', message: 'अनेक वेळा प्रयत्न झाले आहेत. कृपया 15 मिनिटांनंतर प्रयत्न करा.' });
     }
 
     const member = await findApprovedMemberForAuth(phone10);
@@ -5476,7 +5476,7 @@ app.post('/api/member-auth/setup-pin', async (req, res) => {
       return res.status(409).json({
         status: 'error',
         code: 'PIN_ALREADY_SET',
-        message: 'या क्रमांकासाठी ४ अंकी पिन आधीच तयार केलेला आहे. कृपया लॉगिन करा किंवा पिन रिसेट करा.',
+        message: 'या क्रमांकासाठी 4 अंकी पिन आधीच तयार केलेला आहे. कृपया लॉगिन करा किंवा पिन रिसेट करा.',
       });
     }
 
@@ -5497,12 +5497,12 @@ app.post('/api/member-auth/login', async (req, res) => {
     const pin = normalizeFourDigitPin(req.body?.pin);
 
     if (phone10.length !== 10 || !isValidFourDigitPinFormat(pin)) {
-      return res.status(400).json({ status: 'error', message: 'कृपया १० अंकी मोबाईल क्रमांक व ४ अंकी पिन टाका.' });
+      return res.status(400).json({ status: 'error', message: 'कृपया 10 अंकी मोबाईल क्रमांक व 4 अंकी पिन टाका.' });
     }
 
     const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
     if (!checkMemberAuthRateLimit(`m-login:${clientIp}:${phone10}`, 25, 15 * 60 * 1000)) {
-      return res.status(429).json({ status: 'error', message: 'अनेक प्रयत्न झाल्यामुळे १५ मिनिटांनंतर पुन्हा प्रयत्न करा.' });
+      return res.status(429).json({ status: 'error', message: 'अनेक प्रयत्न झाल्यामुळे 15 मिनिटांनंतर पुन्हा प्रयत्न करा.' });
     }
 
     const member = await findApprovedMemberForAuth(phone10);
@@ -5515,7 +5515,7 @@ app.post('/api/member-auth/login', async (req, res) => {
       return res.status(409).json({
         status: 'error',
         code: 'NEEDS_PIN_SETUP',
-        message: 'प्रथम आपला नवीन ४ अंकी पिन तयार करा.',
+        message: 'प्रथम आपला नवीन 4 अंकी पिन तयार करा.',
       });
     }
 
@@ -5538,8 +5538,8 @@ app.post('/api/member-auth/login', async (req, res) => {
       return res.status(401).json({
         status: 'error',
         message: shouldLock
-          ? '५ वेळा चुकीचा पिन टाकल्यामुळे खाते १५ मिनिटांसाठी लॉक केले आहे. पिन विसरल्यास ईमेलद्वारे रिसेट करा.'
-          : `चुकीचा ४ अंकी पिन! (उर्वरित प्रयत्न: ${MEMBER_PIN_MAX_FAILS - nextFails})`,
+          ? '5 वेळा चुकीचा पिन टाकल्यामुळे खाते 15 मिनिटांसाठी लॉक केले आहे. पिन विसरल्यास ईमेलद्वारे रिसेट करा.'
+          : `चुकीचा 4 अंकी पिन! (उर्वरित प्रयत्न: ${MEMBER_PIN_MAX_FAILS - nextFails})`,
       });
     }
 
@@ -5563,7 +5563,7 @@ app.post('/api/member-auth/forgot-pin/send-otp', async (req, res) => {
     const submittedMemberNumber = String(req.body?.memberNumber || '').trim().toUpperCase();
 
     if (phone10.length !== 10) {
-      return res.status(400).json({ status: 'error', message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध 10 अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
     }
     if (!isRealMemberAuthEmail(rawEmail)) {
       return res.status(400).json({ status: 'error', message: 'कृपया वैध ईमेल आयडी प्रविष्ट करा (उदा. name@gmail.com).' });
@@ -5573,7 +5573,7 @@ app.post('/api/member-auth/forgot-pin/send-otp', async (req, res) => {
     if (!checkMemberAuthRateLimit(`m-otp:${clientIp}:${phone10}`, 5, 15 * 60 * 1000)) {
       return res.status(429).json({
         status: 'error',
-        message: 'अनेक वेळा OTP विनंती केल्यामुळे कृपया १५ मिनिटांनंतर पुन्हा प्रयत्न करा.',
+        message: 'अनेक वेळा OTP विनंती केल्यामुळे कृपया 15 मिनिटांनंतर पुन्हा प्रयत्न करा.',
       });
     }
 
@@ -5636,7 +5636,7 @@ app.post('/api/member-auth/forgot-pin/send-otp', async (req, res) => {
       status: 'success',
       sentViaEmail: emailRes.sent,
       message: emailRes.sent
-        ? `${maskEmailForDisplay(rawEmail)} या ईमेलवर ६ अंकी OTP पाठवला आहे.`
+        ? `${maskEmailForDisplay(rawEmail)} या ईमेलवर 6 अंकी OTP पाठवला आहे.`
         : `प्रीव्ह्यू मोड: ईमेल सर्व्हर बंद असल्यामुळे चाचणी OTP तयार केला आहे (${otp6}).`,
       ...(isPreviewNonProd && !emailRes.sent ? { previewOtp: otp6 } : {}),
     });
@@ -5660,15 +5660,15 @@ app.post('/api/member-auth/forgot-pin/verify-reset', async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'कृपया वैध मोबाईल क्रमांक व ईमेल प्रविष्ट करा.' });
     }
     if (!/^\d{6}$/.test(otp6)) {
-      return res.status(400).json({ status: 'error', message: 'कृपया ईमेलवर आलेला ६ अंकी OTP टाका.' });
+      return res.status(400).json({ status: 'error', message: 'कृपया ईमेलवर आलेला 6 अंकी OTP टाका.' });
     }
     if (!isValidFourDigitPinFormat(newPin) || newPin !== confirmPin) {
-      return res.status(400).json({ status: 'error', message: 'दोन्ही ठिकाणी सारखा ४ अंकी नवीन पिन टाका.' });
+      return res.status(400).json({ status: 'error', message: 'दोन्ही ठिकाणी सारखा 4 अंकी नवीन पिन टाका.' });
     }
 
     const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
     if (!checkMemberAuthRateLimit(`m-reset:${clientIp}:${phone10}`, 10, 15 * 60 * 1000)) {
-      return res.status(429).json({ status: 'error', message: 'अनेक वेळा प्रयत्न झाल्यामुळे १५ मिनिटांनंतर पुन्हा प्रयत्न करा.' });
+      return res.status(429).json({ status: 'error', message: 'अनेक वेळा प्रयत्न झाल्यामुळे 15 मिनिटांनंतर पुन्हा प्रयत्न करा.' });
     }
 
     const member = await findApprovedMemberForAuth(phone10);
@@ -5692,7 +5692,7 @@ app.post('/api/member-auth/forgot-pin/verify-reset', async (req, res) => {
     }
 
     if (!verifyMemberOtpCode(phone10, otp6, pinRecord.resetOtpHash)) {
-      return res.status(401).json({ status: 'error', message: 'चुकीचा OTP! कृपया ईमेलमधील अचूक ६ अंकी कोड टाका.' });
+      return res.status(401).json({ status: 'error', message: 'चुकीचा OTP! कृपया ईमेलमधील अचूक 6 अंकी कोड टाका.' });
     }
 
     const nextHash = hashPassword(newPin);
