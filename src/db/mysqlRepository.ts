@@ -46,6 +46,10 @@ import { toEnglishDigits } from '../utils/formatters';
 import { normalizeGrSectionName, sanitizeGrSectionsList } from '../utils/grSections';
 import { computeNextVisitorStats } from '../utils/visitorCounter';
 import { WebsiteFeedbackRecord, computeRecordAverageRating } from '../utils/feedbackAnalytics';
+import {
+  computeDistrictPinLoginStats,
+  DistrictPinLoginStatsSummary,
+} from '../utils/memberPinStats';
 
 function getTodayISTString(): string {
   try {
@@ -2349,6 +2353,9 @@ export interface MemberPinRecord {
   lockedUntil: string;
   resetOtpHash: string;
   resetOtpExpiresAt: string;
+  pinCreatedAt?: string;
+  lastLoginAt?: string;
+  loginCount?: number;
   updatedAt: string;
 }
 
@@ -2419,6 +2426,9 @@ export async function mysqlGetMemberPinRecord(phone10: string): Promise<MemberPi
       lockedUntil: String(r.locked_until || ''),
       resetOtpHash: String(r.reset_otp_hash || ''),
       resetOtpExpiresAt: String(r.reset_otp_expires_at || ''),
+      pinCreatedAt: String(r.pin_created_at || ''),
+      lastLoginAt: String(r.last_login_at || ''),
+      loginCount: Number(r.login_count || 0),
       updatedAt: String(r.updated_at || ''),
     };
   });
@@ -2432,16 +2442,40 @@ export async function mysqlSaveMemberPin(phone10: string, pinHash: string): Prom
     const pool = getMysqlPool();
     const nowIso = new Date().toISOString();
     await pool.execute(
-      `INSERT INTO \`member_pins\` (phone, pin_hash, failed_attempts, locked_until, reset_otp_hash, reset_otp_expires_at, updated_at)
-       VALUES (?, ?, 0, '', '', '', ?)
+      `INSERT INTO \`member_pins\` (phone, pin_hash, failed_attempts, locked_until, reset_otp_hash, reset_otp_expires_at, pin_created_at, last_login_at, login_count, updated_at)
+       VALUES (?, ?, 0, '', '', '', ?, ?, 1, ?)
        ON DUPLICATE KEY UPDATE
          pin_hash = VALUES(pin_hash),
          failed_attempts = 0,
          locked_until = '',
          reset_otp_hash = '',
          reset_otp_expires_at = '',
+         pin_created_at = IF(pin_created_at = '', VALUES(pin_created_at), pin_created_at),
+         last_login_at = VALUES(last_login_at),
+         login_count = IF(login_count = 0, 1, login_count + 1),
          updated_at = VALUES(updated_at)`,
-      [clean10, pinHash, nowIso]
+      [clean10, pinHash, nowIso, nowIso, nowIso]
+    );
+  });
+}
+
+export async function mysqlRecordMemberLoginSuccess(phone10: string): Promise<void> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const nowIso = new Date().toISOString();
+    await pool.execute(
+      `UPDATE \`member_pins\`
+       SET failed_attempts = 0,
+           locked_until = '',
+           pin_created_at = IF(pin_created_at = '', ?, pin_created_at),
+           last_login_at = ?,
+           login_count = IF(login_count = 0, 1, login_count + 1),
+           updated_at = ?
+       WHERE phone = ?`,
+      [nowIso, nowIso, nowIso, clean10]
     );
   });
 }
@@ -2478,14 +2512,61 @@ export async function mysqlSaveMemberResetOtp(
     const pool = getMysqlPool();
     const nowIso = new Date().toISOString();
     await pool.execute(
-      `INSERT INTO \`member_pins\` (phone, pin_hash, failed_attempts, locked_until, reset_otp_hash, reset_otp_expires_at, updated_at)
-       VALUES (?, '', 0, '', ?, ?, ?)
+      `INSERT INTO \`member_pins\` (phone, pin_hash, failed_attempts, locked_until, reset_otp_hash, reset_otp_expires_at, pin_created_at, last_login_at, login_count, updated_at)
+       VALUES (?, '', 0, '', ?, ?, '', '', 0, ?)
        ON DUPLICATE KEY UPDATE
          reset_otp_hash = VALUES(reset_otp_hash),
          reset_otp_expires_at = VALUES(reset_otp_expires_at),
          updated_at = VALUES(updated_at)`,
       [clean10, resetOtpHash, resetOtpExpiresAt, nowIso]
     );
+  });
+}
+
+export async function mysqlGetDistrictPinLoginStats(): Promise<DistrictPinLoginStatsSummary> {
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const [appRows] = await pool.query<RowDataPacket[]>(
+      `SELECT \`phone\`, \`salutation\`, \`full_name\`, \`member_number\`, \`district\`, \`taluka\`, \`center_name\`, \`official_post\`
+       FROM \`applications\`
+       WHERE \`status\` = 'approved'`
+    );
+    const [pinRows] = await pool.query<RowDataPacket[]>(
+      `SELECT \`phone\`, \`pin_hash\`, \`pin_created_at\`, \`last_login_at\`, \`login_count\`, \`updated_at\`
+       FROM \`member_pins\`
+       WHERE TRIM(\`pin_hash\`) != ''`
+    );
+    let kendraRows: RowDataPacket[] = [];
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        'SELECT `phone` FROM `kendra_setups`'
+      );
+      kendraRows = rows || [];
+    } catch {
+      kendraRows = [];
+    }
+
+    return computeDistrictPinLoginStats({
+      approvedMembers: (appRows || []).map((r) => ({
+        phone: String(r.phone || ''),
+        salutation: String(r.salutation || ''),
+        fullName: String(r.full_name || ''),
+        memberNumber: String(r.member_number || ''),
+        district: String(r.district || ''),
+        taluka: String(r.taluka || ''),
+        centerName: String(r.center_name || ''),
+        officialPost: String(r.official_post || ''),
+      })),
+      pinRecords: (pinRows || []).map((r) => ({
+        phone: String(r.phone || ''),
+        pinHash: String(r.pin_hash || ''),
+        pinCreatedAt: String(r.pin_created_at || ''),
+        lastLoginAt: String(r.last_login_at || ''),
+        loginCount: Number(r.login_count || 0),
+        updatedAt: String(r.updated_at || ''),
+      })),
+      kendraSetupPhones: (kendraRows || []).map((r) => String(r.phone || '')),
+    });
   });
 }
 

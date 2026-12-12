@@ -116,6 +116,7 @@ import { AdminWhatsappBroadcastPanel } from './AdminWhatsappBroadcastPanel';
 import { AdminPushNotificationPanel } from './AdminPushNotificationPanel';
 import { AdminMemberChangeRequestsPanel } from './AdminMemberChangeRequestsPanel';
 import { AdminGovOrdersPanel } from './AdminGovOrdersPanel';
+import { AdminPinLoginStatsPanel } from './AdminPinLoginStatsPanel';
 import {
   isSqlBackendActive,
   authApiRequest,
@@ -219,6 +220,7 @@ type AdminSubTabKey =
   | 'leadership'
   | 'district_leadership'
   | 'master_studio'
+  | 'pin_login_stats'
   | 'whatsapp_broadcast'
   | 'push_notifications'
   | 'backup_restore'
@@ -3049,6 +3051,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       label: 'Master Studio',
       shortLabel: 'Studio',
       icon: <Award className="w-4 h-4 shrink-0 text-amber-500" />,
+      allowed: Boolean(currentUser?.isSuperAdmin),
+    },
+    {
+      key: 'pin_login_stats',
+      label: 'जिल्हानिहाय PIN लॉगिन',
+      shortLabel: 'PIN लॉगिन',
+      icon: <KeyRound className="w-4 h-4 shrink-0 text-[#df6b16]" />,
       allowed: Boolean(currentUser?.isSuperAdmin),
     },
     {
@@ -7867,6 +7876,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   }
                 }}
               />
+            )}
+
+            {/* Super Admin Only: District-wise Member PIN Creation & Login Stats */}
+            {activeAdminSubTab === 'pin_login_stats' && currentUser?.isSuperAdmin && (
+              <AdminPinLoginStatsPanel />
             )}
 
             {/* Super Admin Only: WhatsApp API Setup & Broadcast Studio */}

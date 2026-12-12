@@ -96,8 +96,10 @@ import {
   mysqlFindApprovedMemberSummaryByPhone,
   mysqlGetMemberPinRecord,
   mysqlSaveMemberPin,
+  mysqlRecordMemberLoginSuccess,
   mysqlRecordMemberPinAttempt,
   mysqlSaveMemberResetOtp,
+  mysqlGetDistrictPinLoginStats,
   mysqlGetKendraSetup,
   mysqlSaveKendraSetup,
   mysqlGetKendraDiary,
@@ -106,6 +108,7 @@ import {
   ApprovedMemberAuthSummary,
   MemberPinRecord,
 } from './src/db/mysqlRepository';
+import { computeDistrictPinLoginStats } from './src/utils/memberPinStats';
 import {
   normalizeMemberPhone10,
   normalizeFourDigitPin,
@@ -5281,6 +5284,8 @@ async function saveMemberPinUnified(phone10: string, pinHash: string): Promise<v
     await mysqlSaveMemberPin(phone10, pinHash);
     return;
   }
+  const nowIso = new Date().toISOString();
+  const existing = mockMemberPinStore.get(phone10);
   mockMemberPinStore.set(phone10, {
     phone: phone10,
     pinHash,
@@ -5288,8 +5293,28 @@ async function saveMemberPinUnified(phone10: string, pinHash: string): Promise<v
     lockedUntil: '',
     resetOtpHash: '',
     resetOtpExpiresAt: '',
-    updatedAt: new Date().toISOString(),
+    pinCreatedAt: existing?.pinCreatedAt || nowIso,
+    lastLoginAt: nowIso,
+    loginCount: Math.max(1, (existing?.loginCount || 0) + 1),
+    updatedAt: nowIso,
   });
+}
+
+async function recordMemberLoginSuccessUnified(phone10: string): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlRecordMemberLoginSuccess(phone10);
+    return;
+  }
+  const existing = mockMemberPinStore.get(phone10);
+  if (existing) {
+    const nowIso = new Date().toISOString();
+    existing.failedAttempts = 0;
+    existing.lockedUntil = '';
+    existing.pinCreatedAt = existing.pinCreatedAt || existing.updatedAt || nowIso;
+    existing.lastLoginAt = nowIso;
+    existing.loginCount = Math.max(1, (existing.loginCount || 0) + 1);
+    existing.updatedAt = nowIso;
+  }
 }
 
 async function recordMemberPinAttemptUnified(
@@ -5550,9 +5575,7 @@ app.post('/api/member-auth/login', async (req, res) => {
       });
     }
 
-    if (pinRecord.failedAttempts > 0 || pinRecord.lockedUntil) {
-      await recordMemberPinAttemptUnified(phone10, 0, '');
-    }
+    await recordMemberLoginSuccessUnified(phone10);
 
     issueMemberSessionResponse(req, res, member);
   } catch (err: any) {
@@ -6005,6 +6028,55 @@ app.put('/api/kendra/diary/:year/:monthIndex', async (req, res) => {
     return res.status(500).json({
       status: 'error',
       message: err?.message || 'दैनंदिनी सर्व्हरवर जतन करताना त्रुटी आली.',
+    });
+  }
+});
+
+app.get('/api/admin/member-pin-stats', requireSuperAdmin, async (req, res) => {
+  try {
+    let stats;
+    if (isMysqlActive()) {
+      stats = await mysqlGetDistrictPinLoginStats();
+    } else {
+      const mockApprovedMembers = [
+        ...PREVIEW_MOCK_APPROVED_MEMBERS.map((m) => ({
+          phone: m.phone,
+          salutation: m.salutation,
+          fullName: m.fullName,
+          memberNumber: m.memberNumber,
+          district: m.district,
+          taluka: m.taluka,
+          centerName: m.centerName,
+          officialPost: m.officialPost,
+        })),
+        ...mockOfficials.map((o) => ({
+          phone: String(o.mobile || ''),
+          salutation: String(o.salutation || 'श्री.'),
+          fullName: [o.firstName, o.middleName, o.lastName].filter(Boolean).join(' ').trim(),
+          memberNumber: String(o.memberNumber || ''),
+          district: String(o.district || ''),
+          taluka: String(o.taluka || ''),
+          centerName: String(o.workingPlace || ''),
+          officialPost: String(o.currentCadre || 'केंद्रप्रमुख'),
+        })),
+      ];
+      stats = computeDistrictPinLoginStats({
+        approvedMembers: mockApprovedMembers,
+        pinRecords: Array.from(mockMemberPinStore.values()),
+        kendraSetupPhones: Array.from(mockKendraSetupStore.keys()),
+      });
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      status: 'success',
+      backend: isMysqlActive() ? 'mysql' : 'mock',
+      ...stats,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'जिल्हानिहाय पिन लॉगिन माहिती लोड करताना त्रुटी आली.',
     });
   }
 });
