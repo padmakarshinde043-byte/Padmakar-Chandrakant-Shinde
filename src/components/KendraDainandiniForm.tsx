@@ -1,0 +1,1089 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Calendar,
+  Check,
+  Download,
+  Edit3,
+  FileSpreadsheet,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Upload,
+} from 'lucide-react';
+import {
+  getKendraDiaryStorageKey,
+  getKendraSetupStorageKey,
+  MemberPortalProfile,
+} from '../utils/memberAuth';
+import {
+  buildAllDropdownSchools,
+  buildDiaryCsvExport,
+  buildInitialMonthDiary,
+  DiaryDayRecord,
+  DiarySessionEntry,
+  KendraSetupProfile,
+  MARATHI_MONTHS,
+  redistributePlannedSchools,
+  resetActualDayToPlanned,
+  resolveEffectiveActualForDay,
+  sanitizeSchoolsList,
+  StoredMonthDiary,
+  updateActualDayRecord,
+  updatePlannedDayRecord,
+  WORK_TYPE_OPTIONS,
+} from '../utils/kendraDiary';
+import { toEnglishDigits } from '../utils/formatters';
+
+interface KendraDainandiniFormProps {
+  member: MemberPortalProfile;
+  setup: KendraSetupProfile;
+  onEditSetup: () => void;
+  onSetupRestored: (nextSetup: KendraSetupProfile) => void;
+}
+
+type ActiveDiaryTab = 'planned' | 'actual';
+
+const YEAR_OPTIONS = [2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032];
+
+export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
+  member,
+  setup,
+  onEditSetup,
+  onSetupRestored,
+}) => {
+  const now = useMemo(() => new Date(), []);
+  const [selectedMonth, setSelectedMonth] = useState<number>(() => now.getMonth());
+  const [selectedYear, setSelectedYear] = useState<number>(() => {
+    const y = now.getFullYear();
+    return y >= 2024 && y <= 2032 ? y : 2026;
+  });
+  const [activeTab, setActiveTab] = useState<ActiveDiaryTab>('planned');
+
+  const [records, setRecords] = useState<DiaryDayRecord[]>(() =>
+    loadOrCreateMonthRecords(member.phone, selectedYear, selectedMonth, setup.schools)
+  );
+  const [saveToast, setSaveToast] = useState<string>('');
+  const [actionNotice, setActionNotice] = useState<string>('');
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  const dropdownSchools = useMemo(() => buildAllDropdownSchools(setup), [setup]);
+
+  // Reload month records whenever member, month, or year changes
+  useEffect(() => {
+    setRecords(loadOrCreateMonthRecords(member.phone, selectedYear, selectedMonth, setup.schools));
+  }, [member.phone, selectedYear, selectedMonth]);
+
+  // Persist records automatically to localStorage whenever records change
+  const persistMonthRecords = (nextRecords: DiaryDayRecord[], showFlash = false) => {
+    setRecords(nextRecords);
+    if (typeof window !== 'undefined') {
+      try {
+        const key = getKendraDiaryStorageKey(member.phone, selectedYear, selectedMonth);
+        const payload: StoredMonthDiary = {
+          year: selectedYear,
+          monthIndex: selectedMonth,
+          monthName: MARATHI_MONTHS[selectedMonth] || '',
+          updatedAt: new Date().toISOString(),
+          records: nextRecords,
+        };
+        window.localStorage.setItem(key, JSON.stringify(payload));
+        if (showFlash) {
+          setSaveToast('दैनंदिनी सुरक्षित जतन केली!');
+          window.setTimeout(() => setSaveToast(''), 2500);
+        }
+      } catch {
+        setActionNotice('ब्राऊझर स्टोरेज भरले असल्यास कृपया बॅकअप डाऊनलोड करून घ्या.');
+      }
+    }
+  };
+
+  const handlePlannedDayUpdate = (
+    daynum: number,
+    updater: (prev: DiaryDayRecord) => DiaryDayRecord
+  ) => {
+    const next = records.map((rec) =>
+      rec.daynum === daynum ? updatePlannedDayRecord(rec, updater) : rec
+    );
+    persistMonthRecords(next);
+  };
+
+  const handleActualDayUpdate = (
+    daynum: number,
+    updater: (prev: ReturnType<typeof resolveEffectiveActualForDay>) => ReturnType<typeof resolveEffectiveActualForDay>
+  ) => {
+    const next = records.map((rec) =>
+      rec.daynum === daynum ? updateActualDayRecord(rec, updater) : rec
+    );
+    persistMonthRecords(next);
+  };
+
+  const handleResetActualToPlanned = (daynum: number) => {
+    const next = records.map((rec) => (rec.daynum === daynum ? resetActualDayToPlanned(rec) : rec));
+    persistMonthRecords(next, true);
+  };
+
+  const handleRedistributeSchools = () => {
+    const next = redistributePlannedSchools(records, setup.schools);
+    persistMonthRecords(next);
+    setActionNotice(
+      `केंद्रातील ${setup.schools.length} शाळा रविवार व सुट्ट्या सोडून नियोजित भेटीत क्रमाने भरल्या आहेत.`
+    );
+    window.setTimeout(() => setActionNotice(''), 4000);
+  };
+
+  const handleExportCsv = () => {
+    const csv = buildDiaryCsvExport(setup, selectedYear, selectedMonth, records);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const monthName = MARATHI_MONTHS[selectedMonth] || String(selectedMonth + 1);
+    a.href = url;
+    a.download = `Kendra_Dainandini_${setup.kendraName || 'Center'}_${monthName}_${selectedYear}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadJsonBackup = () => {
+    if (typeof window === 'undefined') return;
+    const months: Record<string, StoredMonthDiary> = {};
+    const prefix = `mahasangh_kendra_diary_v1_${member.phone}_`;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(prefix)) {
+        try {
+          const raw = window.localStorage.getItem(k);
+          if (raw) months[k] = JSON.parse(raw) as StoredMonthDiary;
+        } catch {
+          // Skip invalid entries
+        }
+      }
+    }
+    const backup = {
+      app: 'MahasanghKendraDainandiniBackup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      phone: member.phone,
+      setup,
+      months,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Dainandini_Backup_${member.phone}_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setSaveToast('संपूर्ण बॅकअप फाईल डाऊनलोड झाली!');
+    window.setTimeout(() => setSaveToast(''), 2500);
+  };
+
+  const handleRestoreJsonBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        app?: string;
+        setup?: KendraSetupProfile;
+        months?: Record<string, StoredMonthDiary>;
+      };
+      if (parsed?.app !== 'MahasanghKendraDainandiniBackup' || !parsed.setup) {
+        setActionNotice('अवैध बॅकअप फाईल! कृपया या पोर्टलवरून डाऊनलोड केलेली .json फाईल निवडा.');
+        return;
+      }
+
+      const cleanSetup: KendraSetupProfile = {
+        ...parsed.setup,
+        schools: sanitizeSchoolsList(parsed.setup.schools || []),
+        updatedAt: new Date().toISOString(),
+      };
+      window.localStorage.setItem(getKendraSetupStorageKey(member.phone), JSON.stringify(cleanSetup));
+      onSetupRestored(cleanSetup);
+
+      if (parsed.months && typeof parsed.months === 'object') {
+        for (const [, val] of Object.entries(parsed.months)) {
+          if (val && typeof val.year === 'number' && typeof val.monthIndex === 'number' && Array.isArray(val.records)) {
+            const targetKey = getKendraDiaryStorageKey(member.phone, val.year, val.monthIndex);
+            window.localStorage.setItem(targetKey, JSON.stringify(val));
+          }
+        }
+      }
+
+      setRecords(
+        loadOrCreateMonthRecords(member.phone, selectedYear, selectedMonth, cleanSetup.schools)
+      );
+      setSaveToast('बॅकअप यशस्वीरीत्या रिस्टोअर केला!');
+      window.setTimeout(() => setSaveToast(''), 3000);
+    } catch {
+      setActionNotice('बॅकअप फाईल वाचताना त्रुटी आली.');
+    } finally {
+      if (restoreInputRef.current) restoreInputRef.current.value = '';
+    }
+  };
+
+  const overriddenCount = useMemo(
+    () => records.filter((r) => r.actualOverridden).length,
+    [records]
+  );
+
+  const monthName = MARATHI_MONTHS[selectedMonth] || '';
+  const page1Days = useMemo(() => records.slice(0, 16), [records]);
+  const page2Days = useMemo(() => records.slice(16), [records]);
+
+  const handlePrint = () => {
+    persistMonthRecords(records, false);
+    window.print();
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Interactive Screen UI (.no-print) */}
+      <div className="no-print bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden">
+        {/* Top Heading matching reference HTML */}
+        <div className="px-4 sm:px-6 pt-4 pb-3 border-b-2 border-[#0369a1] bg-white flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#075985]">
+              समूह साधन केंद्र समन्वयक मासिक दैनंदिनी
+            </h2>
+            <p className="text-xs text-slate-500 font-semibold">
+              केंद्र: {setup.kendraName} · माहे {monthName} {selectedYear}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {saveToast && (
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold border border-emerald-300">
+                <Check className="w-3.5 h-3.5" />
+                <span>{saveToast}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onEditSetup}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0369a1] border border-sky-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>केंद्र व शाळा यादी बदला ({setup.schools.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Header Info Bar (matching user's .header-wrapper layout) */}
+        <div className="p-3 sm:px-5 sm:py-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">महिना व वर्ष:</span>
+              <div className="inline-flex items-center gap-1.5 bg-[#e0f2fe] border border-[#0369a1] rounded-md px-2 py-0.5">
+                <Calendar className="w-3.5 h-3.5 text-[#075985]" />
+                <select
+                  aria-label="महिना निवडा"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                  className="bg-transparent text-[#075985] font-extrabold outline-hidden cursor-pointer text-xs sm:text-sm"
+                >
+                  {MARATHI_MONTHS.map((m, idx) => (
+                    <option key={m} value={idx}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="inline-flex items-center bg-[#e0f2fe] border border-[#0369a1] rounded-md px-2 py-0.5">
+                <select
+                  aria-label="वर्ष निवडा"
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(Number(e.target.value))}
+                  className="bg-transparent text-[#075985] font-extrabold outline-hidden cursor-pointer text-xs sm:text-sm"
+                >
+                  {YEAR_OPTIONS.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">केंद्राचे नाव:</span>
+              <span className="font-bold text-slate-800">{setup.kendraName}</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">पंचायत समिती:</span>
+              <span className="font-bold text-slate-800">{setup.panchayatSamiti}</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">तालुका:</span>
+              <span className="font-bold text-slate-800">{setup.taluka}</span>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">केंद्रप्रमुख:</span>
+              <span className="font-bold text-slate-900">{setup.kendraPramukhName}</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">मोबाईल क्र.:</span>
+              <span className="font-mono font-bold text-slate-800">
+                {toEnglishDigits(setup.mobile)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">जिल्हा:</span>
+              <span className="font-bold text-slate-800">{setup.district}</span>
+            </div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="font-extrabold text-[#075985] min-w-[96px]">जिल्हा परिषद:</span>
+              <span className="font-bold text-slate-800">{setup.zillaParishad}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Two Top Tabs: १. नियोजित शाळा भेटी & २. प्रत्यक्ष शाळा भेटी */}
+        <div className="px-3 sm:px-5 pt-3 bg-slate-100/70 border-b border-slate-200">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'planned'}
+              onClick={() => setActiveTab('planned')}
+              className={`px-4 py-2.5 rounded-t-xl font-extrabold text-xs sm:text-sm border-t-2 border-x transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                activeTab === 'planned'
+                  ? 'bg-white text-[#075985] border-[#0369a1] border-t-4 shadow-2xs -mb-px'
+                  : 'bg-slate-200/70 text-slate-600 border-slate-300 hover:bg-white/60'
+              }`}
+            >
+              <span>१. नियोजित शाळा भेटी</span>
+              <span className="hidden sm:inline text-[11px] px-2 py-0.5 rounded-full bg-sky-100 text-[#0369a1]">
+                पृष्ठ १-२
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'actual'}
+              onClick={() => setActiveTab('actual')}
+              className={`px-4 py-2.5 rounded-t-xl font-extrabold text-xs sm:text-sm border-t-2 border-x transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                activeTab === 'actual'
+                  ? 'bg-white text-emerald-800 border-emerald-600 border-t-4 shadow-2xs -mb-px'
+                  : 'bg-slate-200/70 text-slate-600 border-slate-300 hover:bg-white/60'
+              }`}
+            >
+              <span>२. प्रत्यक्ष शाळा भेटी</span>
+              {overriddenCount > 0 ? (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                  {overriddenCount} बदल
+                </span>
+              ) : (
+                <span className="hidden sm:inline text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                  पृष्ठ ३-४
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Contextual Sync Banner & Action Buttons Bar */}
+        <div className="px-4 sm:px-5 py-3 bg-white border-b border-slate-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-sky-50/60 border border-sky-200/80 rounded-lg px-3 py-2">
+            <span>
+              {activeTab === 'planned' ? (
+                <>
+                  <strong>नियोजित शाळा भेटी:</strong> केंद्रातील सर्व {setup.schools.length} शाळा रविवार सोडून कामकाजाच्या दिवसांत क्रमाने भरल्या आहेत. येथे केलेले बदल प्रत्यक्ष भेटीतही आपोआप दिसतील (जर प्रत्यक्ष भेट स्वतंत्र बदलली नसेल तर).
+                </>
+              ) : (
+                <>
+                  <strong>प्रत्यक्ष शाळा भेटी:</strong> नियोजित भेटीतील माहिती येथे आपोआप आली आहे. ज्या दिवशी प्रत्यक्ष भेट वेगळी असेल, त्या दिवशी येथे बदल केल्यास फक्त <strong>प्रत्यक्ष भेट</strong> स्वतंत्र जतन होईल.
+                </>
+              )}
+            </span>
+          </div>
+
+          {actionNotice && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
+              <span>{actionNotice}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => persistMonthRecords(records, true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+              >
+                <Save className="w-4 h-4" />
+                <span>जतन करा</span>
+              </button>
+
+              {activeTab === 'planned' && (
+                <button
+                  type="button"
+                  onClick={handleRedistributeSchools}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>शाळा क्रम पुन्हा भरा</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+              >
+                <Printer className="w-4 h-4" />
+                <span>प्रिंट करा (४ पाने PDF)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Excel (CSV)</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadJsonBackup}
+                title="तुमची सर्व माहिती मोबाईलमध्ये फाइल स्वरूपात सुरक्षित ठेवा"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>बॅकअप घ्या</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => restoreInputRef.current?.click()}
+                title="जुन्या बॅकअप फाईलमधून दैनंदिनी परत आणा"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>रिस्टोअर करा</span>
+              </button>
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleRestoreJsonBackup}
+                className="hidden"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Diary Table (Desktop Table + Responsive Mobile Cards) */}
+        <div className="p-2 sm:p-4 overflow-x-auto">
+          <table className="w-full border-collapse text-xs sm:text-sm block md:table">
+            <thead className="hidden md:table-header-group">
+              <tr
+                className={`text-white ${
+                  activeTab === 'planned' ? 'bg-[#0369a1]' : 'bg-emerald-700'
+                }`}
+              >
+                <th className="border border-slate-300 p-2 w-[17%] text-center font-extrabold">
+                  दिनांक व वार
+                </th>
+                <th className="border border-slate-300 p-2 w-[45%] text-center font-extrabold">
+                  {activeTab === 'planned'
+                    ? 'नियोजित शाळा भेट / ठिकाण'
+                    : 'प्रत्यक्ष शाळा भेट / ठिकाण'}
+                </th>
+                <th className="border border-slate-300 p-2 w-[38%] text-center font-extrabold">
+                  {activeTab === 'planned'
+                    ? 'नियोजित कामाचे स्वरूप'
+                    : 'प्रत्यक्ष कामाचे स्वरूप'}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="block md:table-row-group space-y-3 md:space-y-0">
+              {records.map((rec) => {
+                const effActual = resolveEffectiveActualForDay(rec);
+                const viewIsHoliday = activeTab === 'planned' ? rec.isHoliday : effActual.isHoliday;
+                const viewHolidayReason =
+                  activeTab === 'planned' ? rec.holidayReason : effActual.holidayReason;
+                const viewIsSplit = activeTab === 'planned' ? rec.isSplit : effActual.isSplit;
+                const viewMorning =
+                  activeTab === 'planned' ? rec.plannedMorning : effActual.morning;
+                const viewAfternoon =
+                  activeTab === 'planned' ? rec.plannedAfternoon : effActual.afternoon;
+
+                const toggleHoliday = (nextHoliday: boolean) => {
+                  if (activeTab === 'planned') {
+                    handlePlannedDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      isHoliday: nextHoliday,
+                      holidayReason: nextHoliday
+                        ? prev.holidayReason || (prev.isSunday ? 'सार्वजनिक सुट्टी (रविवार)' : 'सार्वजनिक सुट्टी')
+                        : '',
+                    }));
+                  } else {
+                    handleActualDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      isHoliday: nextHoliday,
+                      holidayReason: nextHoliday
+                        ? prev.holidayReason || (rec.isSunday ? 'सार्वजनिक सुट्टी (रविवार)' : 'सार्वजनिक सुट्टी')
+                        : '',
+                    }));
+                  }
+                };
+
+                const updateHolidayReason = (reason: string) => {
+                  if (activeTab === 'planned') {
+                    handlePlannedDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      holidayReason: reason,
+                    }));
+                  } else {
+                    handleActualDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      holidayReason: reason,
+                    }));
+                  }
+                };
+
+                const toggleSplit = (isSplit: boolean) => {
+                  if (activeTab === 'planned') {
+                    handlePlannedDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      isSplit,
+                    }));
+                  } else {
+                    handleActualDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      isSplit,
+                    }));
+                  }
+                };
+
+                const updateSession = (
+                  slot: 'morning' | 'afternoon',
+                  patch: Partial<DiarySessionEntry>
+                ) => {
+                  if (activeTab === 'planned') {
+                    handlePlannedDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      [slot === 'morning' ? 'plannedMorning' : 'plannedAfternoon']: {
+                        ...(slot === 'morning' ? prev.plannedMorning : prev.plannedAfternoon),
+                        ...patch,
+                      },
+                    }));
+                  } else {
+                    handleActualDayUpdate(rec.daynum, (prev) => ({
+                      ...prev,
+                      [slot]: {
+                        ...prev[slot],
+                        ...patch,
+                      },
+                    }));
+                  }
+                };
+
+                if (viewIsHoliday) {
+                  return (
+                    <tr
+                      key={rec.daynum}
+                      className="block md:table-row bg-red-50/90 border border-red-200 md:border-slate-300 rounded-xl md:rounded-none overflow-hidden"
+                    >
+                      <td className="block md:table-cell md:border md:border-slate-300 p-2.5 text-center align-middle bg-red-100/60 md:bg-transparent">
+                        <div className="font-extrabold text-slate-900">
+                          {rec.dateLabel} ({rec.dayName})
+                        </div>
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold">
+                          {rec.isSunday ? 'रविवार सुट्टी' : 'सुट्टी'}
+                        </span>
+                        <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleHoliday(false)}
+                            className="px-2 py-0.5 rounded border border-red-300 bg-white hover:bg-red-50 text-red-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            सुट्टी रद्द करा
+                          </button>
+                          {activeTab === 'actual' && rec.actualOverridden && (
+                            <button
+                              type="button"
+                              onClick={() => handleResetActualToPlanned(rec.daynum)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] font-bold cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>नियोजितप्रमाणे</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td
+                        colSpan={2}
+                        className="block md:table-cell md:border md:border-slate-300 p-2.5 align-middle"
+                      >
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                          <span className="px-2.5 py-1 rounded bg-red-600 text-white text-xs font-extrabold shrink-0">
+                            सुट्टीचे कारण:
+                          </span>
+                          <input
+                            type="text"
+                            value={viewHolidayReason}
+                            onChange={(e) => updateHolidayReason(e.target.value)}
+                            placeholder="सुट्टीचे कारण लिहा..."
+                            className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-red-300 bg-white text-xs sm:text-sm font-semibold outline-hidden"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                return (
+                  <tr
+                    key={rec.daynum}
+                    className={`block md:table-row border border-slate-300 rounded-xl md:rounded-none overflow-hidden ${
+                      rec.daynum % 2 === 0 ? 'bg-slate-50/50' : 'bg-white'
+                    }`}
+                  >
+                    {/* Date & Day Cell */}
+                    <td className="block md:table-cell md:border md:border-slate-300 p-2.5 text-center align-top bg-slate-100/80 md:bg-transparent">
+                      <div className="font-extrabold text-[#0b1e36] text-sm">
+                        {rec.dateLabel}
+                      </div>
+                      <div className="text-xs font-bold text-slate-600">({rec.dayName})</div>
+
+                      {/* Full Day vs Morning/Afternoon Radio */}
+                      <div className="mt-2 flex items-center justify-center gap-2 text-[11px] font-bold bg-slate-200/70 rounded-md p-1">
+                        <label className="inline-flex items-center gap-1 cursor-pointer">
+                          <input
+                            type="radio"
+                            name={`mode-${activeTab}-${rec.daynum}`}
+                            checked={!viewIsSplit}
+                            onChange={() => toggleSplit(false)}
+                          />
+                          <span>पूर्ण</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1 cursor-pointer">
+                          <input
+                            type="radio"
+                            name={`mode-${activeTab}-${rec.daynum}`}
+                            checked={viewIsSplit}
+                            onChange={() => toggleSplit(true)}
+                          />
+                          <span>सकाळ/दुपार</span>
+                        </label>
+                      </div>
+
+                      <label className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-red-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={false}
+                          onChange={() => toggleHoliday(true)}
+                        />
+                        <span>सुट्टी घोषित</span>
+                      </label>
+
+                      {activeTab === 'actual' && rec.actualOverridden && (
+                        <div className="mt-1.5 flex flex-col items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                            स्वतंत्र बदललेले
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleResetActualToPlanned(rec.daynum)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>नियोजितप्रमाणे करा</span>
+                          </button>
+                        </div>
+                      )}
+                    </td>
+
+                    {/* School Visit Column */}
+                    <td className="block md:table-cell md:border md:border-slate-300 p-2 align-top space-y-2">
+                      <SessionSchoolEditor
+                        label={viewIsSplit ? 'सकाळ सत्र शाळा / ठिकाण' : undefined}
+                        entry={viewMorning}
+                        schools={dropdownSchools}
+                        onChange={(patch) => updateSession('morning', patch)}
+                      />
+                      {viewIsSplit && (
+                        <div className="pt-2 border-t border-dashed border-slate-300">
+                          <SessionSchoolEditor
+                            label="दुपार सत्र शाळा / ठिकाण"
+                            entry={viewAfternoon}
+                            schools={dropdownSchools}
+                            onChange={(patch) => updateSession('afternoon', patch)}
+                          />
+                        </div>
+                      )}
+                    </td>
+
+                    {/* Work Type Column */}
+                    <td className="block md:table-cell md:border md:border-slate-300 p-2 align-top space-y-2">
+                      <SessionWorkEditor
+                        label={viewIsSplit ? 'सकाळ सत्र कामाचे स्वरूप' : undefined}
+                        entry={viewMorning}
+                        onChange={(patch) => updateSession('morning', patch)}
+                      />
+                      {viewIsSplit && (
+                        <div className="pt-2 border-t border-dashed border-slate-300">
+                          <SessionWorkEditor
+                            label="दुपार सत्र कामाचे स्वरूप"
+                            entry={viewAfternoon}
+                            onChange={(patch) => updateSession('afternoon', patch)}
+                          />
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          Strict 4-Page A4 Portrait Print Output (Pages 1-2 Planned, Pages 3-4 Actual)
+          Hidden on screen, printed cleanly when clicking "प्रिंट करा"
+          ===================================================================== */}
+      <div className="kendra-diary-print-sheet hidden print:block">
+        <PrintHalfPage
+          setup={setup}
+          monthName={monthName}
+          year={selectedYear}
+          sectionLabel="विभाग १: नियोजित शाळा भेटी"
+          pageBadge="पृष्ठ १ / ४ (दि. १ ते १६)"
+          mode="planned"
+          rows={page1Days}
+          showSignature={false}
+          pageBreakAfter={true}
+        />
+        <PrintHalfPage
+          setup={setup}
+          monthName={monthName}
+          year={selectedYear}
+          sectionLabel="विभाग १: नियोजित शाळा भेटी"
+          pageBadge={`पृष्ठ २ / ४ (दि. १७ ते ${records.length})`}
+          mode="planned"
+          rows={page2Days}
+          showSignature={true}
+          pageBreakAfter={true}
+        />
+        <PrintHalfPage
+          setup={setup}
+          monthName={monthName}
+          year={selectedYear}
+          sectionLabel="विभाग २: प्रत्यक्ष शाळा भेटी"
+          pageBadge="पृष्ठ ३ / ४ (दि. १ ते १६)"
+          mode="actual"
+          rows={page1Days}
+          showSignature={false}
+          pageBreakAfter={true}
+        />
+        <PrintHalfPage
+          setup={setup}
+          monthName={monthName}
+          year={selectedYear}
+          sectionLabel="विभाग २: प्रत्यक्ष शाळा भेटी"
+          pageBadge={`पृष्ठ ४ / ४ (दि. १७ ते ${records.length})`}
+          mode="actual"
+          rows={page2Days}
+          showSignature={true}
+          pageBreakAfter={false}
+        />
+      </div>
+    </div>
+  );
+};
+
+function loadOrCreateMonthRecords(
+  phone: string,
+  year: number,
+  monthIndex: number,
+  schools: string[]
+): DiaryDayRecord[] {
+  const expectedDays = new Date(year, monthIndex + 1, 0).getDate();
+  if (typeof window !== 'undefined') {
+    try {
+      const key = getKendraDiaryStorageKey(phone, year, monthIndex);
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as StoredMonthDiary;
+        if (Array.isArray(parsed?.records) && parsed.records.length === expectedDays) {
+          return parsed.records;
+        }
+      }
+    } catch {
+      // Fallback to fresh generated month
+    }
+  }
+  return buildInitialMonthDiary(year, monthIndex, schools);
+}
+
+const SessionSchoolEditor: React.FC<{
+  label?: string;
+  entry: DiarySessionEntry;
+  schools: string[];
+  onChange: (patch: Partial<DiarySessionEntry>) => void;
+}> = ({ label, entry, schools, onChange }) => {
+  const selectValue =
+    entry.school === '__manual__'
+      ? '__manual__'
+      : schools.includes(entry.school)
+        ? entry.school
+        : entry.school
+          ? '__manual__'
+          : '';
+
+  return (
+    <div className="space-y-1">
+      {label && (
+        <div className="text-[11px] font-extrabold text-[#075985]">{label}:</div>
+      )}
+      <select
+        value={selectValue}
+        onChange={(e) => {
+          const val = e.target.value;
+          if (!val) {
+            onChange({ school: '', text: '' });
+          } else if (val === '__manual__') {
+            onChange({ school: '__manual__' });
+          } else {
+            onChange({ school: val, text: val });
+          }
+        }}
+        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-semibold outline-hidden"
+      >
+        <option value="">-- शाळा निवडा --</option>
+        {schools.map((s) => (
+          <option key={s} value={s}>
+            {s}
+          </option>
+        ))}
+        <option value="__manual__">इतर (मॅन्युअल टाइप करा)</option>
+      </select>
+      <textarea
+        rows={1}
+        value={entry.text}
+        onChange={(e) => onChange({ text: e.target.value })}
+        placeholder="भेट दिलेली शाळा / टिप्पणी..."
+        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-medium min-h-[30px] resize-y outline-hidden"
+      />
+    </div>
+  );
+};
+
+const SessionWorkEditor: React.FC<{
+  label?: string;
+  entry: DiarySessionEntry;
+  onChange: (patch: Partial<DiarySessionEntry>) => void;
+}> = ({ label, entry, onChange }) => {
+  const isPreset = (WORK_TYPE_OPTIONS as readonly string[]).includes(entry.workType);
+  const selectVal =
+    entry.workType === '__manual__' ? '__manual__' : isPreset ? entry.workType : entry.workType ? '__manual__' : '';
+
+  return (
+    <div className="space-y-1">
+      {label && (
+        <div className="text-[11px] font-extrabold text-[#075985]">{label}:</div>
+      )}
+      <select
+        value={selectVal}
+        onChange={(e) => {
+          const val = e.target.value;
+          if (!val) {
+            onChange({ workType: '', workText: '' });
+          } else if (val === '__manual__') {
+            onChange({ workType: '__manual__' });
+          } else {
+            onChange({ workType: val, workText: val });
+          }
+        }}
+        className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs font-semibold outline-hidden"
+      >
+        <option value="">-- कामाचे स्वरूप निवडा --</option>
+        {WORK_TYPE_OPTIONS.map((w) => (
+          <option key={w} value={w}>
+            {w}
+          </option>
+        ))}
+        <option value="__manual__">इतर (मॅन्युअल टाइप करा)</option>
+      </select>
+      <textarea
+        rows={1}
+        value={entry.workText}
+        onChange={(e) => onChange({ workText: e.target.value })}
+        placeholder="कामाचा सविस्तर तपशील..."
+        className="w-full px-2 py-1 rounded border border-slate-300 bg-white text-xs font-medium min-h-[30px] resize-y outline-hidden"
+      />
+    </div>
+  );
+};
+
+const PrintHalfPage: React.FC<{
+  setup: KendraSetupProfile;
+  monthName: string;
+  year: number;
+  sectionLabel: string;
+  pageBadge: string;
+  mode: 'planned' | 'actual';
+  rows: DiaryDayRecord[];
+  showSignature: boolean;
+  pageBreakAfter: boolean;
+}> = ({
+  setup,
+  monthName,
+  year,
+  sectionLabel,
+  pageBadge,
+  mode,
+  rows,
+  showSignature,
+  pageBreakAfter,
+}) => {
+  return (
+    <section
+      className={`kendra-print-page bg-white text-slate-900 ${
+        pageBreakAfter ? 'kendra-print-break' : ''
+      }`}
+    >
+      {/* Compact Print Page Header */}
+      <div className="border-b-2 border-[#0369a1] pb-1 mb-1.5 flex items-center justify-between gap-2">
+        <div className="text-[14px] font-extrabold text-[#075985]">
+          समूह साधन केंद्र समन्वयक मासिक दैनंदिनी — {sectionLabel}
+        </div>
+        <div className="text-[10px] font-bold text-slate-600">{pageBadge}</div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 bg-slate-50 border border-slate-300 rounded px-2 py-1 mb-1.5 text-[10.5px] leading-tight">
+        <div>
+          <strong className="text-[#075985]">माहे:</strong> {monthName} {year} |{' '}
+          <strong className="text-[#075985]">केंद्र:</strong> {setup.kendraName}
+        </div>
+        <div>
+          <strong className="text-[#075985]">केंद्रप्रमुख:</strong> {setup.kendraPramukhName} ({toEnglishDigits(setup.mobile)})
+        </div>
+        <div>
+          <strong className="text-[#075985]">पंचायत समिती:</strong> {setup.panchayatSamiti} ({setup.taluka})
+        </div>
+        <div>
+          <strong className="text-[#075985]">जिल्हा परिषद:</strong> {setup.zillaParishad} ({setup.district})
+        </div>
+      </div>
+
+      {/* Print Table */}
+      <table className="kendra-print-table w-full border-collapse">
+        <thead>
+          <tr className="bg-[#0369a1] text-white text-[10.5px]">
+            <th className="border border-slate-400 px-1.5 py-1 w-[17%] text-center font-bold">
+              दिनांक व वार
+            </th>
+            <th className="border border-slate-400 px-1.5 py-1 w-[44%] text-center font-bold">
+              {mode === 'planned' ? 'नियोजित शाळा भेट' : 'प्रत्यक्ष शाळा भेट'}
+            </th>
+            <th className="border border-slate-400 px-1.5 py-1 w-[39%] text-center font-bold">
+              {mode === 'planned' ? 'नियोजित कामाचे स्वरूप' : 'प्रत्यक्ष कामाचे स्वरूप'}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((rec) => {
+            const eff = mode === 'planned'
+              ? {
+                  isHoliday: rec.isHoliday,
+                  holidayReason: rec.holidayReason,
+                  isSplit: rec.isSplit,
+                  morning: rec.plannedMorning,
+                  afternoon: rec.plannedAfternoon,
+                }
+              : resolveEffectiveActualForDay(rec);
+
+            if (eff.isHoliday) {
+              return (
+                <tr key={rec.daynum} className="kendra-print-row bg-red-50">
+                  <td className="border border-slate-300 px-1.5 py-1 text-center font-bold text-[10px]">
+                    {rec.dateLabel} ({rec.dayName})
+                  </td>
+                  <td
+                    colSpan={2}
+                    className="border border-slate-300 px-2 py-1 text-[10.5px] font-bold text-red-700"
+                  >
+                    सुट्टी: {eff.holidayReason || 'सार्वजनिक सुट्टी'}
+                  </td>
+                </tr>
+              );
+            }
+
+            const morningSchool = eff.morning.text || eff.morning.school;
+            const morningWork = eff.morning.workText || eff.morning.workType;
+            const afternoonSchool = eff.afternoon.text || eff.afternoon.school;
+            const afternoonWork = eff.afternoon.workText || eff.afternoon.workType;
+
+            return (
+              <tr key={rec.daynum} className="kendra-print-row">
+                <td className="border border-slate-300 px-1.5 py-1 text-center font-bold text-[10px]">
+                  {rec.dateLabel}
+                  <br />({rec.dayName})
+                </td>
+                <td className="border border-slate-300 px-1.5 py-1 text-[10.5px] leading-snug">
+                  {eff.isSplit ? (
+                    <>
+                      <div>
+                        <strong>सकाळ:</strong> {morningSchool || '-'}
+                      </div>
+                      <div className="border-t border-dotted border-slate-300 mt-0.5 pt-0.5">
+                        <strong>दुपार:</strong> {afternoonSchool || '-'}
+                      </div>
+                    </>
+                  ) : (
+                    <div>{morningSchool || '-'}</div>
+                  )}
+                </td>
+                <td className="border border-slate-300 px-1.5 py-1 text-[10.5px] leading-snug">
+                  {eff.isSplit ? (
+                    <>
+                      <div>
+                        <strong>सकाळ:</strong> {morningWork || '-'}
+                      </div>
+                      <div className="border-t border-dotted border-slate-300 mt-0.5 pt-0.5">
+                        <strong>दुपार:</strong> {afternoonWork || '-'}
+                      </div>
+                    </>
+                  ) : (
+                    <div>{morningWork || '-'}</div>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {showSignature && (
+        <div className="mt-4 pt-2 flex items-end justify-between text-[11px] font-bold text-slate-800">
+          <div className="text-center">
+            <div className="h-6" />
+            <div>केंद्रप्रमुख स्वाक्षरी व शिक्का</div>
+            <div className="text-[9.5px] font-normal text-slate-600">{setup.kendraName}</div>
+          </div>
+          <div className="text-center">
+            <div className="h-6" />
+            <div>गटशिक्षणाधिकारी स्वाक्षरी</div>
+            <div className="text-[9.5px] font-normal text-slate-600">{setup.panchayatSamiti}</div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

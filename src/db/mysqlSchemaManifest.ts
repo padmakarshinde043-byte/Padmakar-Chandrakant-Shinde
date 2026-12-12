@@ -370,6 +370,20 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
       { name: 'idx_media_folder', definition: 'INDEX `idx_media_folder` (`folder`)' },
     ],
   },
+  {
+    table: 'member_pins',
+    marathiLabel: 'सदस्य ४-अंकी पिन लॉगिन (member_pins)',
+    primaryKey: 'phone',
+    columns: [
+      { name: 'phone', definition: 'VARCHAR(16) NOT NULL' },
+      { name: 'pin_hash', definition: "VARCHAR(255) NOT NULL DEFAULT ''" },
+      { name: 'failed_attempts', definition: 'TINYINT UNSIGNED NOT NULL DEFAULT 0' },
+      { name: 'locked_until', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+      { name: 'reset_otp_hash', definition: "VARCHAR(255) NOT NULL DEFAULT ''" },
+      { name: 'reset_otp_expires_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+      { name: 'updated_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    ],
+  },
 ];
 
 export function buildCreateTableSql(spec: MysqlTableSpec): string {

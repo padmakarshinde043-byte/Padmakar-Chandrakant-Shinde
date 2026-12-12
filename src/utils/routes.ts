@@ -157,6 +157,15 @@ export const APP_ROUTES: RouteMeta[] = [
     noIndex: true,
     aliases: ['/appointment_letter'],
   },
+  {
+    tabId: 'kendra_portal',
+    path: '/kendra-portal',
+    title: `केंद्रप्रमुख सुविधा केंद्र — ${BASE_TITLE}`,
+    description:
+      'महासंघाच्या सदस्यांसाठी अधिकृत केंद्रप्रमुख सुविधा केंद्र आणि समूह साधन केंद्र समन्वयक मासिक दैनंदिनी.',
+    noIndex: true,
+    aliases: ['/kendra-suvidha', '/dainandini'],
+  },
 ];
 
 const ROUTE_BY_TAB = new Map<string, RouteMeta>();
@@ -212,7 +221,7 @@ export function resolveTabFromLocation(
   return 'home';
 }
 
-const RELOAD_EXEMPT_TABS = new Set<string>(['admin', 'center_update', 'founder_profile', 'appointment_letter']);
+const RELOAD_EXEMPT_TABS = new Set<string>(['admin', 'center_update', 'founder_profile', 'appointment_letter', 'kendra_portal']);
 
 export function isPageReloadNavigation(): boolean {
   if (typeof window === 'undefined' || typeof performance === 'undefined') {

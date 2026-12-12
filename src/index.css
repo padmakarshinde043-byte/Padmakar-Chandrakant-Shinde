@@ -72,6 +72,30 @@ h1, h2, h3, .serif-marathi {
     break-after: page;
     page-break-inside: avoid;
   }
+  @page kendraDiaryPage {
+    size: A4 portrait;
+    margin: 6mm 6mm 6mm 18mm;
+  }
+  .kendra-diary-print-sheet {
+    page: kendraDiaryPage;
+    display: block !important;
+    width: 100% !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .kendra-print-break {
+    page-break-after: always;
+    break-after: page;
+  }
+  .kendra-print-row {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .kendra-print-row td {
+    height: 12.6mm;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
 }
 
 /* Professional lightweight GPU-composited animations (transform & opacity only) */

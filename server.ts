@@ -93,7 +93,23 @@ import {
   mysqlListLetterpadEntries,
   mysqlCreateLetterpadEntry,
   mysqlUpdateLetterpadEntry,
+  mysqlFindApprovedMemberSummaryByPhone,
+  mysqlGetMemberPinRecord,
+  mysqlSaveMemberPin,
+  mysqlRecordMemberPinAttempt,
+  mysqlSaveMemberResetOtp,
+  ApprovedMemberAuthSummary,
+  MemberPinRecord,
 } from './src/db/mysqlRepository';
+import {
+  normalizeMemberPhone10,
+  normalizeFourDigitPin,
+  isValidFourDigitPinFormat,
+  normalizeSixDigitOtp,
+  isRealMemberAuthEmail,
+  maskEmailForDisplay,
+  MemberPortalProfile,
+} from './src/utils/memberAuth';
 import {
   isValidMediaAssetId,
   mysqlSaveMediaAsset,
@@ -5116,6 +5132,618 @@ app.post('/api/appointment-letter/self-download', async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'नियुक्तीपत्र तयार करताना सर्व्हर त्रुटी आली.' });
   }
+});
+
+// =========================================================================
+// Mahasangh Member Portal Authentication (/api/member-auth/*)
+// Lightweight cached mobile lookup + scrypt 4-digit PIN + Email OTP Reset
+// =========================================================================
+const MEMBER_AUTH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MEMBER_AUTH_COOKIE_SECONDS = 30 * 24 * 60 * 60;
+const MEMBER_SUMMARY_CACHE_TTL_MS = 60 * 1000;
+const MEMBER_PIN_MAX_FAILS = 5;
+const MEMBER_PIN_LOCKOUT_MS = 15 * 60 * 1000;
+const MEMBER_OTP_EXPIRY_MS = 15 * 60 * 1000;
+
+const memberAuthRateMap = new Map<string, { count: number; resetAt: number }>();
+const memberAuthSummaryCache = new Map<string, { value: ApprovedMemberAuthSummary; expiresAt: number }>();
+const mockMemberPinStore = new Map<string, MemberPinRecord>();
+const mockMemberEmailUpdates = new Map<string, string>();
+
+const PREVIEW_MOCK_APPROVED_MEMBERS: ApprovedMemberAuthSummary[] = [
+  {
+    id: 'mock-member-president',
+    memberNumber: 'MS/2026/00001',
+    salutation: 'श्री.',
+    fullName: 'राजेंद्र शिवाजी खैरनार',
+    phone: '9860704098',
+    email: 'contact@mahasangh.in',
+    district: 'नाशिक',
+    taluka: 'मालेगाव',
+    centerName: 'पाटणे',
+    officialPost: 'केंद्रप्रमुख',
+  },
+  {
+    id: 'mock-member-dev',
+    memberNumber: 'MS/2026/00002',
+    salutation: 'श्री.',
+    fullName: 'पद्माकर यशवंत शिंदे',
+    phone: '7219123699',
+    email: 'padmakarshinde043@gmail.com',
+    district: 'जळगाव',
+    taluka: 'अमळनेर',
+    centerName: 'डांगरी',
+    officialPost: 'केंद्रप्रमुख',
+  },
+];
+
+function checkMemberAuthRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (memberAuthRateMap.size > 5000) {
+    for (const [k, v] of memberAuthRateMap.entries()) {
+      if (v.resetAt <= now) memberAuthRateMap.delete(k);
+    }
+  }
+  const existing = memberAuthRateMap.get(key);
+  if (!existing || existing.resetAt <= now) {
+    memberAuthRateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (existing.count >= maxRequests) {
+    return false;
+  }
+  existing.count += 1;
+  return true;
+}
+
+function hashMemberOtpCode(phone10: string, otp6: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`member-otp:${phone10}:${otp6}`)
+    .digest('hex');
+}
+
+function verifyMemberOtpCode(phone10: string, otp6: string, storedHash: string): boolean {
+  if (!otp6 || !storedHash || !/^[a-f0-9]{64}$/i.test(storedHash)) return false;
+  const computed = Buffer.from(hashMemberOtpCode(phone10, otp6), 'utf-8');
+  const expected = Buffer.from(storedHash, 'utf-8');
+  if (computed.length !== expected.length) return false;
+  return crypto.timingSafeEqual(computed, expected);
+}
+
+async function findApprovedMemberForAuth(phone10: string): Promise<ApprovedMemberAuthSummary | null> {
+  const clean10 = normalizeMemberPhone10(phone10);
+  if (clean10.length !== 10) return null;
+
+  const now = Date.now();
+  const cached = memberAuthSummaryCache.get(clean10);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
+  let found: ApprovedMemberAuthSummary | null = null;
+  if (isMysqlActive()) {
+    found = await mysqlFindApprovedMemberSummaryByPhone(clean10);
+  } else {
+    const previewMatch = PREVIEW_MOCK_APPROVED_MEMBERS.find((m) => m.phone === clean10);
+    if (previewMatch) {
+      found = {
+        ...previewMatch,
+        email: mockMemberEmailUpdates.get(clean10) || previewMatch.email,
+      };
+    } else {
+      const official = mockOfficials.find((o) => normalizeMemberPhone10(o.mobile) === clean10);
+      if (official) {
+        found = {
+          id: String(official.id || `mock-${clean10}`),
+          memberNumber: String(official.memberNumber || ''),
+          salutation: String(official.salutation || 'श्री.'),
+          fullName: [official.firstName, official.middleName, official.lastName].filter(Boolean).join(' ').trim(),
+          phone: clean10,
+          email: mockMemberEmailUpdates.get(clean10) || String(official.email || '').trim(),
+          district: String(official.district || '').trim(),
+          taluka: String(official.taluka || '').trim(),
+          centerName: String(official.workingPlace || '').trim(),
+          officialPost: String(official.currentCadre || 'केंद्रप्रमुख').trim(),
+        };
+      }
+    }
+  }
+
+  if (found) {
+    if (memberAuthSummaryCache.size > 4000) {
+      memberAuthSummaryCache.clear();
+    }
+    memberAuthSummaryCache.set(clean10, {
+      value: found,
+      expiresAt: now + MEMBER_SUMMARY_CACHE_TTL_MS,
+    });
+  }
+  return found;
+}
+
+async function getMemberPinUnified(phone10: string): Promise<MemberPinRecord | null> {
+  if (isMysqlActive()) {
+    return mysqlGetMemberPinRecord(phone10);
+  }
+  return mockMemberPinStore.get(phone10) || null;
+}
+
+async function saveMemberPinUnified(phone10: string, pinHash: string): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlSaveMemberPin(phone10, pinHash);
+    return;
+  }
+  mockMemberPinStore.set(phone10, {
+    phone: phone10,
+    pinHash,
+    failedAttempts: 0,
+    lockedUntil: '',
+    resetOtpHash: '',
+    resetOtpExpiresAt: '',
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+async function recordMemberPinAttemptUnified(
+  phone10: string,
+  failedAttempts: number,
+  lockedUntil: string
+): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlRecordMemberPinAttempt(phone10, failedAttempts, lockedUntil);
+    return;
+  }
+  const existing = mockMemberPinStore.get(phone10);
+  if (existing) {
+    existing.failedAttempts = failedAttempts;
+    existing.lockedUntil = lockedUntil;
+    existing.updatedAt = new Date().toISOString();
+  }
+}
+
+async function saveMemberResetOtpUnified(
+  phone10: string,
+  otpHash: string,
+  expiresAtIso: string
+): Promise<void> {
+  if (isMysqlActive()) {
+    await mysqlSaveMemberResetOtp(phone10, otpHash, expiresAtIso);
+    return;
+  }
+  const existing = mockMemberPinStore.get(phone10);
+  mockMemberPinStore.set(phone10, {
+    phone: phone10,
+    pinHash: existing?.pinHash || '',
+    failedAttempts: existing?.failedAttempts || 0,
+    lockedUntil: existing?.lockedUntil || '',
+    resetOtpHash: otpHash,
+    resetOtpExpiresAt: expiresAtIso,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+function toSafeMemberPortalProfile(member: ApprovedMemberAuthSummary): MemberPortalProfile {
+  return {
+    id: member.id,
+    memberNumber: member.memberNumber,
+    salutation: member.salutation || 'श्री.',
+    fullName: member.fullName,
+    phone: member.phone,
+    district: member.district,
+    taluka: member.taluka,
+    centerName: member.centerName,
+    officialPost: member.officialPost || 'केंद्रप्रमुख',
+  };
+}
+
+function issueMemberSessionResponse(
+  req: express.Request,
+  res: express.Response,
+  member: ApprovedMemberAuthSummary,
+  extra: Record<string, unknown> = {}
+): void {
+  const fullTitle = [member.salutation, member.fullName].filter(Boolean).join(' ').trim();
+  const token = signSessionToken(
+    {
+      role: 'member',
+      phone: member.phone,
+      memberNumber: member.memberNumber,
+      name: fullTitle,
+      district: member.district,
+    },
+    MEMBER_AUTH_TOKEN_TTL_MS
+  );
+  setSessionCookie(res, token, req, MEMBER_AUTH_COOKIE_SECONDS);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    status: 'success',
+    token,
+    profile: toSafeMemberPortalProfile(member),
+    ...extra,
+  });
+}
+
+function buildMemberPinResetEmailHtml(params: {
+  fullName: string;
+  memberNumber: string;
+  otp: string;
+}): string {
+  return `
+  <div style="font-family: 'Noto Sans Devanagari', Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #f8fafc; padding: 18px 10px; color: #0f172a;">
+    <div style="background: #ffffff; border: 2px solid #193568; border-radius: 14px; overflow: hidden;">
+      <div style="background: linear-gradient(135deg, #0b1e33 0%, #193568 100%); padding: 18px; text-align: center; border-bottom: 4px solid #df6b16; color: #ffffff;">
+        <div style="font-size: 12px; font-weight: 700; color: #fde047;">महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ</div>
+        <div style="font-size: 19px; font-weight: 800; margin-top: 4px;">सदस्य लॉगिन पिन रिसेट OTP</div>
+      </div>
+      <div style="padding: 22px 20px; line-height: 1.7; font-size: 14.5px;">
+        <p style="margin: 0 0 12px 0; font-weight: 700; color: #193568;">सप्रेम नमस्कार ${escapeEmailHtml(params.fullName)},</p>
+        <p style="margin: 0 0 16px 0; color: #334155;">
+          केंद्रप्रमुख सुविधा केंद्र लॉगिनसाठी नवीन ४ अंकी पिन सेट करण्याकरिता आपला ६ अंकी सुरक्षित OTP खालीलप्रमाणे आहे:
+        </p>
+        <div style="background: #eff6ff; border: 2px dashed #0284c7; border-radius: 12px; padding: 16px; text-align: center; margin-bottom: 16px;">
+          <div style="font-size: 12px; font-weight: 700; color: #0369a1; margin-bottom: 4px;">ओटीपी कोड (OTP)</div>
+          <div style="font-size: 32px; font-weight: 900; letter-spacing: 8px; font-family: monospace; color: #0b1e36;">${escapeEmailHtml(params.otp)}</div>
+          <div style="font-size: 12px; color: #475569; margin-top: 6px;">हा OTP पुढील १५ मिनिटांपर्यंत वैध आहे.</div>
+        </div>
+        ${params.memberNumber ? `<p style="margin: 0 0 8px 0; font-size: 13px; color: #475569;">सदस्य क्रमांक: <strong>${escapeEmailHtml(params.memberNumber)}</strong></p>` : ''}
+        <p style="margin: 0; font-size: 12.5px; color: #64748b;">हा OTP कोणाशीही शेअर करू नका. आपण विनंती केली नसल्यास हा ईमेल दुर्लक्षित करा.</p>
+      </div>
+    </div>
+  </div>`;
+}
+
+app.post('/api/member-auth/check', async (req, res) => {
+  try {
+    const phone10 = normalizeMemberPhone10(req.body?.phone);
+    if (phone10.length !== 10) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.',
+      });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkMemberAuthRateLimit(`m-check:${clientIp}`, 40, 15 * 60 * 1000)) {
+      return res.status(429).json({
+        status: 'error',
+        message: 'अनेक वेळा प्रयत्न झाल्यामुळे कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+      });
+    }
+
+    const member = await findApprovedMemberForAuth(phone10);
+    if (!member) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({
+        status: 'success',
+        mode: 'not_member',
+        isMember: false,
+        message: 'हा मोबाईल क्रमांक महासंघाच्या मंजूर सदस्य यादीत आढळला नाही.',
+      });
+    }
+
+    const pinRecord = await getMemberPinUnified(phone10);
+    const hasPin = Boolean(pinRecord?.pinHash);
+    const hasRegisteredEmail = isRealMemberAuthEmail(member.email);
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      status: 'success',
+      mode: hasPin ? 'needs_pin_login' : 'needs_pin_setup',
+      isMember: true,
+      hasRegisteredEmail,
+      maskedEmail: hasRegisteredEmail ? maskEmailForDisplay(member.email) : '',
+      hasMemberNumber: Boolean(member.memberNumber),
+      profile: toSafeMemberPortalProfile(member),
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'सदस्य पडताळणी करताना सर्व्हर त्रुटी आली.',
+    });
+  }
+});
+
+app.post('/api/member-auth/setup-pin', async (req, res) => {
+  try {
+    const phone10 = normalizeMemberPhone10(req.body?.phone);
+    const pin = normalizeFourDigitPin(req.body?.pin);
+    const confirmPin = normalizeFourDigitPin(req.body?.confirmPin);
+
+    if (phone10.length !== 10) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
+    }
+    if (!isValidFourDigitPinFormat(pin) || pin !== confirmPin) {
+      return res.status(400).json({ status: 'error', message: 'दोन्ही ठिकाणी सारखा ४ अंकी पिन प्रविष्ट करा.' });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkMemberAuthRateLimit(`m-setup:${clientIp}:${phone10}`, 15, 15 * 60 * 1000)) {
+      return res.status(429).json({ status: 'error', message: 'अनेक वेळा प्रयत्न झाले आहेत. कृपया १५ मिनिटांनंतर प्रयत्न करा.' });
+    }
+
+    const member = await findApprovedMemberForAuth(phone10);
+    if (!member) {
+      return res.status(403).json({
+        status: 'error',
+        code: 'NOT_MEMBER',
+        message: 'हा मोबाईल क्रमांक महासंघाच्या मंजूर सदस्य यादीत नाही.',
+      });
+    }
+
+    const existingPin = await getMemberPinUnified(phone10);
+    if (existingPin?.pinHash) {
+      return res.status(409).json({
+        status: 'error',
+        code: 'PIN_ALREADY_SET',
+        message: 'या क्रमांकासाठी ४ अंकी पिन आधीच तयार केलेला आहे. कृपया लॉगिन करा किंवा पिन रिसेट करा.',
+      });
+    }
+
+    const pinHash = hashPassword(pin);
+    await saveMemberPinUnified(phone10, pinHash);
+    issueMemberSessionResponse(req, res, member, { pinCreated: true });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'पिन तयार करताना सर्व्हर त्रुटी आली.',
+    });
+  }
+});
+
+app.post('/api/member-auth/login', async (req, res) => {
+  try {
+    const phone10 = normalizeMemberPhone10(req.body?.phone);
+    const pin = normalizeFourDigitPin(req.body?.pin);
+
+    if (phone10.length !== 10 || !isValidFourDigitPinFormat(pin)) {
+      return res.status(400).json({ status: 'error', message: 'कृपया १० अंकी मोबाईल क्रमांक व ४ अंकी पिन टाका.' });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkMemberAuthRateLimit(`m-login:${clientIp}:${phone10}`, 25, 15 * 60 * 1000)) {
+      return res.status(429).json({ status: 'error', message: 'अनेक प्रयत्न झाल्यामुळे १५ मिनिटांनंतर पुन्हा प्रयत्न करा.' });
+    }
+
+    const member = await findApprovedMemberForAuth(phone10);
+    if (!member) {
+      return res.status(403).json({ status: 'error', code: 'NOT_MEMBER', message: 'हा मोबाईल क्रमांक महासंघाच्या मंजूर सदस्य यादीत नाही.' });
+    }
+
+    const pinRecord = await getMemberPinUnified(phone10);
+    if (!pinRecord || !pinRecord.pinHash) {
+      return res.status(409).json({
+        status: 'error',
+        code: 'NEEDS_PIN_SETUP',
+        message: 'प्रथम आपला नवीन ४ अंकी पिन तयार करा.',
+      });
+    }
+
+    const lockedUntilMs = pinRecord.lockedUntil ? Date.parse(pinRecord.lockedUntil) : 0;
+    if (Number.isFinite(lockedUntilMs) && lockedUntilMs > Date.now()) {
+      const minsLeft = Math.max(1, Math.ceil((lockedUntilMs - Date.now()) / 60000));
+      return res.status(429).json({
+        status: 'error',
+        code: 'PIN_LOCKED',
+        message: `चुकीच्या पिनमुळे खाते तात्पुरते लॉक आहे. कृपया ${minsLeft} मिनिटांनी पुन्हा प्रयत्न करा किंवा पिन रिसेट करा.`,
+      });
+    }
+
+    const isValid = verifyPassword(pin, pinRecord.pinHash);
+    if (!isValid) {
+      const nextFails = (pinRecord.failedAttempts || 0) + 1;
+      const shouldLock = nextFails >= MEMBER_PIN_MAX_FAILS;
+      const nextLockUntil = shouldLock ? new Date(Date.now() + MEMBER_PIN_LOCKOUT_MS).toISOString() : '';
+      await recordMemberPinAttemptUnified(phone10, shouldLock ? 0 : nextFails, nextLockUntil);
+      return res.status(401).json({
+        status: 'error',
+        message: shouldLock
+          ? '५ वेळा चुकीचा पिन टाकल्यामुळे खाते १५ मिनिटांसाठी लॉक केले आहे. पिन विसरल्यास ईमेलद्वारे रिसेट करा.'
+          : `चुकीचा ४ अंकी पिन! (उर्वरित प्रयत्न: ${MEMBER_PIN_MAX_FAILS - nextFails})`,
+      });
+    }
+
+    if (pinRecord.failedAttempts > 0 || pinRecord.lockedUntil) {
+      await recordMemberPinAttemptUnified(phone10, 0, '');
+    }
+
+    issueMemberSessionResponse(req, res, member);
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'लॉगिन करताना सर्व्हर त्रुटी आली.',
+    });
+  }
+});
+
+app.post('/api/member-auth/forgot-pin/send-otp', async (req, res) => {
+  try {
+    const phone10 = normalizeMemberPhone10(req.body?.phone);
+    const rawEmail = String(req.body?.email || '').trim();
+    const submittedMemberNumber = String(req.body?.memberNumber || '').trim().toUpperCase();
+
+    if (phone10.length !== 10) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध १० अंकी मोबाईल क्रमांक प्रविष्ट करा.' });
+    }
+    if (!isRealMemberAuthEmail(rawEmail)) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध ईमेल आयडी प्रविष्ट करा (उदा. name@gmail.com).' });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkMemberAuthRateLimit(`m-otp:${clientIp}:${phone10}`, 5, 15 * 60 * 1000)) {
+      return res.status(429).json({
+        status: 'error',
+        message: 'अनेक वेळा OTP विनंती केल्यामुळे कृपया १५ मिनिटांनंतर पुन्हा प्रयत्न करा.',
+      });
+    }
+
+    const member = await findApprovedMemberForAuth(phone10);
+    if (!member) {
+      return res.status(404).json({ status: 'error', message: 'या मोबाईल क्रमांकावर अधिकृत सदस्य नोंद आढळली नाही.' });
+    }
+
+    const hasRealRegisteredEmail = isRealMemberAuthEmail(member.email);
+    if (hasRealRegisteredEmail) {
+      if (rawEmail.toLowerCase() !== String(member.email || '').trim().toLowerCase()) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'आपण प्रविष्ट केलेला ईमेल आयडी आपल्या नोंदणीकृत सदस्य ईमेलशी जुळत नाही.',
+        });
+      }
+    } else if (member.memberNumber) {
+      if (!submittedMemberNumber || submittedMemberNumber !== member.memberNumber.trim().toUpperCase()) {
+        return res.status(403).json({
+          status: 'error',
+          code: 'MEMBER_NUMBER_REQUIRED',
+          message: 'नोंदणीत ईमेल नसल्यामुळे कृपया आपला अधिकृत सदस्य क्रमांक (उदा. MS/2026/...) बरोबर प्रविष्ट करा.',
+        });
+      }
+    }
+
+    const otp6 = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashMemberOtpCode(phone10, otp6);
+    const expiresAtIso = new Date(Date.now() + MEMBER_OTP_EXPIRY_MS).toISOString();
+    await saveMemberResetOtpUnified(phone10, otpHash, expiresAtIso);
+
+    const fullTitle = [member.salutation, member.fullName].filter(Boolean).join(' ').trim();
+    const emailHtml = buildMemberPinResetEmailHtml({
+      fullName: fullTitle,
+      memberNumber: member.memberNumber,
+      otp: otp6,
+    });
+
+    let emailRes: { sent: boolean; reason?: string } = { sent: false };
+    try {
+      emailRes = await sendMembershipEmail({
+        to: rawEmail,
+        subject: 'महासंघ सदस्य लॉगिन पिन रिसेट OTP',
+        html: emailHtml,
+      });
+    } catch (mailErr: any) {
+      emailRes = { sent: false, reason: mailErr?.message || 'Email delivery failed' };
+    }
+
+    const isPreviewNonProd = !isMysqlActive() && process.env.NODE_ENV !== 'production';
+    if (!emailRes.sent && !isPreviewNonProd) {
+      return res.status(502).json({
+        status: 'error',
+        message: 'ईमेलवर OTP पाठवताना तांत्रिक अडचण आली. कृपया काही वेळाने प्रयत्न करा किंवा महासंघ कार्यालयाशी संपर्क साधा.',
+      });
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      status: 'success',
+      sentViaEmail: emailRes.sent,
+      message: emailRes.sent
+        ? `${maskEmailForDisplay(rawEmail)} या ईमेलवर ६ अंकी OTP पाठवला आहे.`
+        : `प्रीव्ह्यू मोड: ईमेल सर्व्हर बंद असल्यामुळे चाचणी OTP तयार केला आहे (${otp6}).`,
+      ...(isPreviewNonProd && !emailRes.sent ? { previewOtp: otp6 } : {}),
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'OTP पाठवताना सर्व्हर त्रुटी आली.',
+    });
+  }
+});
+
+app.post('/api/member-auth/forgot-pin/verify-reset', async (req, res) => {
+  try {
+    const phone10 = normalizeMemberPhone10(req.body?.phone);
+    const rawEmail = String(req.body?.email || '').trim();
+    const otp6 = normalizeSixDigitOtp(req.body?.otp);
+    const newPin = normalizeFourDigitPin(req.body?.newPin);
+    const confirmPin = normalizeFourDigitPin(req.body?.confirmPin);
+
+    if (phone10.length !== 10 || !isRealMemberAuthEmail(rawEmail)) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध मोबाईल क्रमांक व ईमेल प्रविष्ट करा.' });
+    }
+    if (!/^\d{6}$/.test(otp6)) {
+      return res.status(400).json({ status: 'error', message: 'कृपया ईमेलवर आलेला ६ अंकी OTP टाका.' });
+    }
+    if (!isValidFourDigitPinFormat(newPin) || newPin !== confirmPin) {
+      return res.status(400).json({ status: 'error', message: 'दोन्ही ठिकाणी सारखा ४ अंकी नवीन पिन टाका.' });
+    }
+
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkMemberAuthRateLimit(`m-reset:${clientIp}:${phone10}`, 10, 15 * 60 * 1000)) {
+      return res.status(429).json({ status: 'error', message: 'अनेक वेळा प्रयत्न झाल्यामुळे १५ मिनिटांनंतर पुन्हा प्रयत्न करा.' });
+    }
+
+    const member = await findApprovedMemberForAuth(phone10);
+    if (!member) {
+      return res.status(404).json({ status: 'error', message: 'अधिकृत सदस्य नोंद आढळली नाही.' });
+    }
+
+    const hasRealRegisteredEmail = isRealMemberAuthEmail(member.email);
+    if (hasRealRegisteredEmail && rawEmail.toLowerCase() !== String(member.email || '').trim().toLowerCase()) {
+      return res.status(403).json({ status: 'error', message: 'नोंदणीकृत ईमेल आयडी जुळत नाही.' });
+    }
+
+    const pinRecord = await getMemberPinUnified(phone10);
+    if (!pinRecord || !pinRecord.resetOtpHash || !pinRecord.resetOtpExpiresAt) {
+      return res.status(400).json({ status: 'error', message: 'कृपया प्रथम ईमेलवर OTP मागवा.' });
+    }
+
+    const expiresMs = Date.parse(pinRecord.resetOtpExpiresAt);
+    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+      return res.status(400).json({ status: 'error', message: 'हा OTP कालबाह्य झाला आहे. कृपया नवीन OTP मागवा.' });
+    }
+
+    if (!verifyMemberOtpCode(phone10, otp6, pinRecord.resetOtpHash)) {
+      return res.status(401).json({ status: 'error', message: 'चुकीचा OTP! कृपया ईमेलमधील अचूक ६ अंकी कोड टाका.' });
+    }
+
+    const nextHash = hashPassword(newPin);
+    await saveMemberPinUnified(phone10, nextHash);
+
+    if (!hasRealRegisteredEmail) {
+      if (isMysqlActive() && member.id) {
+        try {
+          await mysqlUpdateApplication(member.id, { email: rawEmail });
+        } catch (updateErr) {
+          console.warn('[MemberAuth] Failed syncing verified email to application:', member.id, updateErr);
+        }
+      } else {
+        mockMemberEmailUpdates.set(phone10, rawEmail);
+      }
+      memberAuthSummaryCache.delete(phone10);
+    }
+
+    issueMemberSessionResponse(req, res, member, { pinReset: true });
+  } catch (err: any) {
+    return res.status(500).json({
+      status: 'error',
+      message: err?.message || 'पिन रिसेट करताना सर्व्हर त्रुटी आली.',
+    });
+  }
+});
+
+app.get('/api/member-auth/me', async (req, res) => {
+  try {
+    const session = extractRequestSession(req);
+    if (!session || session.role !== 'member' || !session.phone) {
+      return res.json({ authenticated: false, profile: null });
+    }
+    const member = await findApprovedMemberForAuth(session.phone);
+    if (!member) {
+      clearSessionCookie(res, req);
+      return res.json({ authenticated: false, profile: null });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      authenticated: true,
+      profile: toSafeMemberPortalProfile(member),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ authenticated: false, message: err?.message || 'Session error' });
+  }
+});
+
+app.post('/api/member-auth/logout', (req, res) => {
+  clearSessionCookie(res, req);
+  res.json({ status: 'success' });
 });
 
 app.get('/api/appointment-letter/public', async (req, res) => {

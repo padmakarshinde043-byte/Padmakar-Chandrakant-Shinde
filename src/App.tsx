@@ -6,6 +6,14 @@ import { HomeTab } from './components/HomeTab';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { PushNotificationPrompt } from './components/PushNotificationPrompt';
 import { WebsiteFeedbackModal } from './components/WebsiteFeedbackModal';
+import { MemberLoginModal } from './components/MemberLoginModal';
+import { MemberPortalProfile } from './utils/memberAuth';
+import {
+  clearStoredMemberSession,
+  fetchMemberSessionMe,
+  getStoredMemberSession,
+  logoutMemberSession,
+} from './utils/memberAuthClient';
 
 const loadAboutTab = () => import('./components/AboutTab');
 const loadLeadershipTab = () => import('./components/LeadershipTab');
@@ -20,6 +28,7 @@ const loadPrivacyPolicyTab = () => import('./components/PrivacyPolicyTab');
 const loadCenterUpdatePage = () => import('./components/CenterUpdatePage');
 const loadFounderProfileTab = () => import('./components/FounderProfileTab');
 const loadPublicAppointmentLetterPage = () => import('./components/PublicAppointmentLetterPage');
+const loadKendraPortalTab = () => import('./components/KendraPortalTab');
 
 const AboutTab = lazy(() => loadAboutTab().then((m) => ({ default: m.AboutTab })));
 const LeadershipTab = lazy(() => loadLeadershipTab().then((m) => ({ default: m.LeadershipTab })));
@@ -35,6 +44,9 @@ const CenterUpdatePage = lazy(() => loadCenterUpdatePage().then((m) => ({ defaul
 const FounderProfileTab = lazy(() => loadFounderProfileTab().then((m) => ({ default: m.FounderProfileTab })));
 const PublicAppointmentLetterPage = lazy(() =>
   loadPublicAppointmentLetterPage().then((m) => ({ default: m.PublicAppointmentLetterPage }))
+);
+const KendraPortalTab = lazy(() =>
+  loadKendraPortalTab().then((m) => ({ default: m.KendraPortalTab }))
 );
 
 const prefetchTabChunk = (tabId: string) => {
@@ -150,6 +162,10 @@ export function App() {
   const [registeredMembersCount, setRegisteredMembersCount] = useState<number | null>(() =>
     getCachedRegisteredMembersCountSync()
   );
+  const [memberProfile, setMemberProfile] = useState<MemberPortalProfile | null>(
+    () => getStoredMemberSession().profile
+  );
+  const [isMemberLoginModalOpen, setIsMemberLoginModalOpen] = useState(false);
 
   // Unified tab navigation: updates React state AND pushes clean page URL to browser address bar
   const navigateToTab = useCallback((nextTab: string) => {
@@ -168,6 +184,15 @@ export function App() {
   // On initial mount, sync the address bar to the resolved initial tab (resets to '/' on public page reload, or normalizes legacy hash/alias paths)
   useEffect(() => {
     syncBrowserUrlForTab(currentTab, 'replace');
+    fetchMemberSessionMe()
+      .then((res) => {
+        if (res.authenticated && res.profile) {
+          setMemberProfile(res.profile);
+        } else {
+          setMemberProfile(null);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Applications state (Starts from local storage, defaults to empty array)
@@ -276,7 +301,11 @@ export function App() {
       const tag = target.tagName.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
       if (target.isContentEditable) return true;
-      return Boolean(target.closest('input, textarea, select, [contenteditable="true"], .allow-copy, .admin-panel'));
+      return Boolean(
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], .allow-copy, .admin-panel, .kendra-portal-root'
+        )
+      );
     };
 
     const handleContextMenu = (e: MouseEvent) => {
@@ -346,7 +375,13 @@ export function App() {
   }, [currentTab, loadSecondaryPublicData]);
 
   useEffect(() => {
-    if (currentTab === 'admin' || currentTab === 'center_update' || hasLoadedPublicStartupRef.current) return;
+    if (
+      currentTab === 'admin' ||
+      currentTab === 'center_update' ||
+      currentTab === 'kendra_portal' ||
+      hasLoadedPublicStartupRef.current
+    )
+      return;
     hasLoadedPublicStartupRef.current = true;
 
     // 1. Critical Home data only (above-the-fold count + latest banners)
@@ -771,6 +806,45 @@ export function App() {
     );
   }
 
+  if (currentTab === 'kendra_portal') {
+    return (
+      <>
+        <Suspense fallback={<TabLoadingFallback />}>
+          <KendraPortalTab
+            member={memberProfile}
+            onOpenLoginModal={() => setIsMemberLoginModalOpen(true)}
+            onLogout={async () => {
+              await logoutMemberSession();
+              clearStoredMemberSession();
+              setMemberProfile(null);
+            }}
+            onGoHome={handleExitAdmin}
+          />
+        </Suspense>
+        <MemberLoginModal
+          isOpen={isMemberLoginModalOpen}
+          onClose={() => setIsMemberLoginModalOpen(false)}
+          existingMember={memberProfile}
+          onAuthenticated={(profile) => {
+            setMemberProfile(profile);
+            setIsMemberLoginModalOpen(false);
+            navigateToTab('kendra_portal');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onGoToMembership={() => {
+            setIsMemberLoginModalOpen(false);
+            navigateToTab('membership');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onLoggedOut={() => {
+            clearStoredMemberSession();
+            setMemberProfile(null);
+          }}
+        />
+      </>
+    );
+  }
+
   // =========================================================================
   // Standalone Administration View (mahasangh.in/admin or #admin)
   // Fully isolated from public navigation
@@ -824,6 +898,8 @@ export function App() {
               newsList={newsList}
               latestBanners={latestBanners}
               registeredMembersCount={registeredMembersCount}
+              onOpenMemberLogin={() => setIsMemberLoginModalOpen(true)}
+              isMemberLoggedIn={Boolean(memberProfile)}
             />
           </div>
         )}
@@ -944,6 +1020,26 @@ export function App() {
       <WebsiteFeedbackModal
         delayMs={7000}
         disabled={currentTab === 'admin' || currentTab === 'center_update'}
+      />
+      <MemberLoginModal
+        isOpen={isMemberLoginModalOpen}
+        onClose={() => setIsMemberLoginModalOpen(false)}
+        existingMember={memberProfile}
+        onAuthenticated={(profile) => {
+          setMemberProfile(profile);
+          setIsMemberLoginModalOpen(false);
+          navigateToTab('kendra_portal');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onGoToMembership={() => {
+          setIsMemberLoginModalOpen(false);
+          navigateToTab('membership');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onLoggedOut={() => {
+          clearStoredMemberSession();
+          setMemberProfile(null);
+        }}
       />
     </div>
   );

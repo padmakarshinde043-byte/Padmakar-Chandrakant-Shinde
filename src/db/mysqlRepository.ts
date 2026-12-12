@@ -2324,3 +2324,168 @@ export async function mysqlUpdateLetterpadEntry(params: {
     updatedAt: nowIso,
   };
 }
+
+// =========================================================================
+// 7. Member 4-Digit PIN Auth & Lightweight Phone Lookup (2,000+ Concurrent Users Safe)
+// =========================================================================
+
+export interface ApprovedMemberAuthSummary {
+  id: string;
+  memberNumber: string;
+  salutation: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  district: string;
+  taluka: string;
+  centerName: string;
+  officialPost: string;
+}
+
+export interface MemberPinRecord {
+  phone: string;
+  pinHash: string;
+  failedAttempts: number;
+  lockedUntil: string;
+  resetOtpHash: string;
+  resetOtpExpiresAt: string;
+  updatedAt: string;
+}
+
+export async function mysqlFindApprovedMemberSummaryByPhone(
+  phone10: string
+): Promise<ApprovedMemberAuthSummary | null> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return null;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    // Fast indexed suffix match first; zero photo/extra_json columns transferred
+    const [fastRows] = await pool.query<RowDataPacket[]>(
+      `SELECT \`id\`, \`member_number\`, \`salutation\`, \`full_name\`, \`phone\`, \`email\`,
+              \`district\`, \`taluka\`, \`center_name\`, \`official_post\`, \`approved_at\`, \`created_at\`
+       FROM \`applications\`
+       WHERE \`status\` = 'approved' AND \`phone\` LIKE ?
+       ORDER BY \`approved_at\` DESC, \`created_at\` DESC
+       LIMIT 10`,
+      [`%${clean10.slice(-4)}`]
+    );
+
+    let matchedRow = fastRows.find((r) => normalizePhone10(r.phone) === clean10);
+
+    // Fallback scan of lightweight phone/status columns only if formatting inserted spaces/hyphens inside last 4 digits
+    if (!matchedRow) {
+      const [scanRows] = await pool.query<RowDataPacket[]>(
+        `SELECT \`id\`, \`member_number\`, \`salutation\`, \`full_name\`, \`phone\`, \`email\`,
+                \`district\`, \`taluka\`, \`center_name\`, \`official_post\`
+         FROM \`applications\`
+         WHERE \`status\` = 'approved'`
+      );
+      matchedRow = scanRows.find((r) => normalizePhone10(r.phone) === clean10);
+    }
+
+    if (!matchedRow) return null;
+    return {
+      id: String(matchedRow.id || ''),
+      memberNumber: String(matchedRow.member_number || ''),
+      salutation: String(matchedRow.salutation || ''),
+      fullName: String(matchedRow.full_name || ''),
+      phone: clean10,
+      email: String(matchedRow.email || '').trim(),
+      district: String(matchedRow.district || '').trim(),
+      taluka: String(matchedRow.taluka || '').trim(),
+      centerName: String(matchedRow.center_name || '').trim(),
+      officialPost: String(matchedRow.official_post || '').trim(),
+    };
+  });
+}
+
+export async function mysqlGetMemberPinRecord(phone10: string): Promise<MemberPinRecord | null> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return null;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT * FROM `member_pins` WHERE `phone` = ? LIMIT 1',
+      [clean10]
+    );
+    if (!rows.length) return null;
+    const r = rows[0];
+    return {
+      phone: String(r.phone || clean10),
+      pinHash: String(r.pin_hash || ''),
+      failedAttempts: Number(r.failed_attempts || 0),
+      lockedUntil: String(r.locked_until || ''),
+      resetOtpHash: String(r.reset_otp_hash || ''),
+      resetOtpExpiresAt: String(r.reset_otp_expires_at || ''),
+      updatedAt: String(r.updated_at || ''),
+    };
+  });
+}
+
+export async function mysqlSaveMemberPin(phone10: string, pinHash: string): Promise<void> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10 || !pinHash) return;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const nowIso = new Date().toISOString();
+    await pool.execute(
+      `INSERT INTO \`member_pins\` (phone, pin_hash, failed_attempts, locked_until, reset_otp_hash, reset_otp_expires_at, updated_at)
+       VALUES (?, ?, 0, '', '', '', ?)
+       ON DUPLICATE KEY UPDATE
+         pin_hash = VALUES(pin_hash),
+         failed_attempts = 0,
+         locked_until = '',
+         reset_otp_hash = '',
+         reset_otp_expires_at = '',
+         updated_at = VALUES(updated_at)`,
+      [clean10, pinHash, nowIso]
+    );
+  });
+}
+
+export async function mysqlRecordMemberPinAttempt(
+  phone10: string,
+  failedAttempts: number,
+  lockedUntil: string
+): Promise<void> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const nowIso = new Date().toISOString();
+    await pool.execute(
+      `UPDATE \`member_pins\`
+       SET failed_attempts = ?, locked_until = ?, updated_at = ?
+       WHERE phone = ?`,
+      [Math.max(0, Math.min(250, failedAttempts)), lockedUntil || '', nowIso, clean10]
+    );
+  });
+}
+
+export async function mysqlSaveMemberResetOtp(
+  phone10: string,
+  resetOtpHash: string,
+  resetOtpExpiresAt: string
+): Promise<void> {
+  const clean10 = normalizePhone10(phone10);
+  if (clean10.length !== 10) return;
+
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const nowIso = new Date().toISOString();
+    await pool.execute(
+      `INSERT INTO \`member_pins\` (phone, pin_hash, failed_attempts, locked_until, reset_otp_hash, reset_otp_expires_at, updated_at)
+       VALUES (?, '', 0, '', ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         reset_otp_hash = VALUES(reset_otp_hash),
+         reset_otp_expires_at = VALUES(reset_otp_expires_at),
+         updated_at = VALUES(updated_at)`,
+      [clean10, resetOtpHash, resetOtpExpiresAt, nowIso]
+    );
+  });
+}
+

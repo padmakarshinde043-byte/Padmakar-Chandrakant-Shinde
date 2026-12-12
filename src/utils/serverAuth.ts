@@ -89,12 +89,14 @@ export function verifyPassword(input: string, stored?: string | null): boolean {
   return timingSafeCompareStrings(cleanInput, cleanStored);
 }
 
-export type SessionRole = 'super_admin' | 'sub_admin' | 'state_president' | 'district_admin';
+export type SessionRole = 'super_admin' | 'sub_admin' | 'state_president' | 'district_admin' | 'member';
 
 export interface SessionPayload {
   role: SessionRole;
   email?: string;
   name?: string;
+  phone?: string;
+  memberNumber?: string;
   district?: string;
   permissions?: Record<string, boolean>;
   exp: number;

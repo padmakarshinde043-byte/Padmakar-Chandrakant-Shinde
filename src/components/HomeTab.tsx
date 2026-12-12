@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight, ShieldCheck, Users, School, Award,
-  FileText, Phone, X
+  FileText, Phone, X, LogIn
 } from 'lucide-react';
 import { ORG_DETAILS, NewsItem, LatestBannerItem } from '../data/mahasanghData';
 import { toEnglishDigits } from '../utils/formatters';
@@ -15,9 +15,19 @@ interface HomeTabProps {
   newsList?: NewsItem[];
   latestBanners?: LatestBannerItem[];
   registeredMembersCount?: number | null;
+  onOpenMemberLogin?: () => void;
+  isMemberLoggedIn?: boolean;
 }
 
-export const HomeTab: React.FC<HomeTabProps> = ({ setCurrentTab, onSelectNews, newsList, latestBanners, registeredMembersCount }) => {
+export const HomeTab: React.FC<HomeTabProps> = ({
+  setCurrentTab,
+  onSelectNews,
+  newsList,
+  latestBanners,
+  registeredMembersCount,
+  onOpenMemberLogin,
+  isMemberLoggedIn,
+}) => {
   const [fullScreenPhoto, setFullScreenPhoto] = useState<string | null>(null);
 
   // Close full-screen photo modal on Escape key and manage body overflow
@@ -196,6 +206,24 @@ export const HomeTab: React.FC<HomeTabProps> = ({ setCurrentTab, onSelectNews, n
             <span className="text-sm sm:text-base font-serifDevanagari font-extrabold">त्वरित सेवांसाठी खालील पर्यायांवर क्लिक करा:</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenMemberLogin) {
+                  onOpenMemberLogin();
+                } else {
+                  setCurrentTab('kendra_portal');
+                }
+              }}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold px-5 py-2.5 rounded-full text-sm sm:text-base flex items-center gap-2 shadow-md border border-emerald-300/60 transition-all active:scale-98 cursor-pointer"
+            >
+              <LogIn className="w-4 h-4 shrink-0" />
+              <span>महासंघ सदस्य लॉगिन</span>
+              {isMemberLoggedIn && (
+                <span className="w-2 h-2 rounded-full bg-amber-300" aria-hidden="true" />
+              )}
+            </button>
+
             <button
               onClick={() => {
                 setCurrentTab('membership');
