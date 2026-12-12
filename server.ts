@@ -56,6 +56,8 @@ import {
   mysqlListGovOrders,
   mysqlSaveGovOrder,
   mysqlDeleteGovOrder,
+  mysqlGetGovOrderSections,
+  mysqlSaveGovOrderSections,
   mysqlListContacts,
   mysqlSaveContact,
   mysqlUpdateContactReadStatus,
@@ -3706,7 +3708,35 @@ app.get('/api/db/gov-orders', async (req, res) => {
 
 app.post('/api/db/gov-orders', requireAdminOrSubAdmin('manageGovOrders'), async (req, res) => {
   try {
-    await mysqlSaveGovOrder(req.body);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const title = String(body.title || '').trim();
+    if (!title || title.length > 500) {
+      return res.status(400).json({ status: 'error', message: 'कृपया शासन निर्णयाचे वैध शीर्षक टाका.' });
+    }
+    const checkUrl = (val: unknown): string => {
+      const s = String(val || '').trim();
+      if (!s) return '';
+      if (s.startsWith('/') && !s.startsWith('//')) return s;
+      try {
+        const u = new URL(s);
+        return u.protocol === 'http:' || u.protocol === 'https:' ? s : '';
+      } catch {
+        return '';
+      }
+    };
+    const fileUrl = checkUrl(body.fileUrl);
+    const driveUrl = checkUrl(body.driveUrl);
+    if (body.driveUrl && !driveUrl) {
+      return res.status(400).json({ status: 'error', message: 'कृपया वैध Google Drive / HTTP लिंक टाका.' });
+    }
+    await mysqlSaveGovOrder({
+      ...body,
+      id: String(body.id || `go-${Date.now()}`).slice(0, 120),
+      title,
+      section: String(body.section || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      fileUrl: fileUrl || undefined,
+      driveUrl: driveUrl || undefined,
+    });
     invalidateReadCache('gov:');
     res.json({ status: 'success' });
   } catch (err: any) {
@@ -3719,6 +3749,34 @@ app.delete('/api/db/gov-orders/:id', requireAdminOrSubAdmin('manageGovOrders'), 
     await mysqlDeleteGovOrder(req.params.id);
     invalidateReadCache('gov:');
     res.json({ status: 'success' });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.get('/api/db/gov-order-sections', async (req, res) => {
+  try {
+    const bypass = req.query.refresh === '1' || req.query.refresh === 'true';
+    const data = await getCachedOrFetch('gov:sections', bypass, () => mysqlGetGovOrderSections());
+    sendFreshJson(req, res, data);
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+app.post('/api/db/gov-order-sections', requireAdminOrSubAdmin('manageGovOrders'), async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if (!Array.isArray(body.sections)) {
+      return res.status(400).json({ status: 'error', message: 'सेक्शनची यादी अवैध आहे.' });
+    }
+    const saved = await mysqlSaveGovOrderSections(body.sections, {
+      renameFrom: typeof body.renameFrom === 'string' ? body.renameFrom : undefined,
+      renameTo: typeof body.renameTo === 'string' ? body.renameTo : undefined,
+      removedSection: typeof body.removedSection === 'string' ? body.removedSection : undefined,
+    });
+    invalidateReadCache('gov:');
+    res.json({ status: 'success', sections: saved });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'Error' });
   }

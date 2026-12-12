@@ -1,15 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, Tag, ArrowRight, X, Search, FileText, RefreshCw, ChevronRight, ShieldCheck, Megaphone, Image as ImageIcon, ExternalLink } from 'lucide-react';
-import { NewsItem, GovOrder, INITIAL_GOV_ORDERS, INITIAL_NEWS } from '../data/mahasanghData';
+import { Calendar, Tag, ArrowRight, X, Search, FileText, RefreshCw, ChevronRight, ShieldCheck, Megaphone, Image as ImageIcon, ExternalLink, Layers } from 'lucide-react';
+import { NewsItem, GovOrder, INITIAL_GOV_ORDERS, INITIAL_GR_SECTIONS, INITIAL_NEWS } from '../data/mahasanghData';
 import { toEnglishDigits } from '../utils/formatters';
 import { sortNewsDescending, parseNewsDateMs } from '../firebase';
 import { optimizeCloudinaryImageUrl } from '../utils/imageOptimize';
+import {
+  ALL_GR_SECTION_KEY,
+  UNCATEGORIZED_GR_SECTION_KEY,
+  computeGrSectionCounts,
+  filterGovOrdersBySectionAndSearch,
+  isSafeGovOrderUrl,
+  mergeEffectiveGrSections,
+} from '../utils/grSections';
 
 interface NewsTabProps {
   mode?: 'news' | 'circulars';
   newsList: NewsItem[];
   govOrders: GovOrder[];
+  govOrderSections?: string[];
   selectedNews: NewsItem | null;
   setSelectedNews: (news: NewsItem | null) => void;
   onRefreshNews?: () => Promise<void>;
@@ -20,6 +29,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({
   mode = 'news',
   newsList,
   govOrders,
+  govOrderSections = INITIAL_GR_SECTIONS,
   selectedNews,
   setSelectedNews,
   onRefreshNews,
@@ -27,6 +37,7 @@ export const NewsTab: React.FC<NewsTabProps> = ({
 }) => {
   const isCircularsMode = mode === 'circulars';
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedGrSection, setSelectedGrSection] = useState<string>(ALL_GR_SECTION_KEY);
   const modalBodyRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -102,21 +113,35 @@ export const NewsTab: React.FC<NewsTabProps> = ({
     return list;
   }, [govOrders, safeNewsList]);
 
-  const section2Items = combinedGovOrders
-    .filter((item) => {
-      if (!item) return false;
-      const term = (searchTerm || '').trim().toLowerCase();
-      if (!term) return true;
-      const title = (item.title || '').toLowerCase();
-      const summary = (item.summary || '').toLowerCase();
-      return title.includes(term) || summary.includes(term);
-    })
-    .sort((a, b) => {
-      const diff = (parseNewsDateMs(b.date) || new Date(b.createdAt || 0).getTime()) -
+  const effectiveGrSections = useMemo(
+    () => mergeEffectiveGrSections(govOrderSections, combinedGovOrders),
+    [govOrderSections, combinedGovOrders]
+  );
+
+  const grSectionCounts = useMemo(
+    () => computeGrSectionCounts(effectiveGrSections, combinedGovOrders),
+    [effectiveGrSections, combinedGovOrders]
+  );
+
+  useEffect(() => {
+    if (
+      selectedGrSection !== ALL_GR_SECTION_KEY &&
+      selectedGrSection !== UNCATEGORIZED_GR_SECTION_KEY &&
+      !effectiveGrSections.includes(selectedGrSection)
+    ) {
+      setSelectedGrSection(ALL_GR_SECTION_KEY);
+    }
+  }, [effectiveGrSections, selectedGrSection]);
+
+  const section2Items = useMemo(() => {
+    return filterGovOrdersBySectionAndSearch(combinedGovOrders, selectedGrSection, searchTerm).sort((a, b) => {
+      const diff =
+        (parseNewsDateMs(b.date) || new Date(b.createdAt || 0).getTime()) -
         (parseNewsDateMs(a.date) || new Date(a.createdAt || 0).getTime());
       if (diff !== 0) return diff;
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
+  }, [combinedGovOrders, selectedGrSection, searchTerm]);
 
   return (
     <div className="bg-slate-50 pt-3 pb-8 sm:pt-4 sm:pb-10 text-slate-800">
@@ -349,50 +374,208 @@ export const NewsTab: React.FC<NewsTabProps> = ({
               </p>
             </div>
 
-            <div className="text-xs sm:text-sm font-bold px-3 py-1 rounded-lg bg-emerald-100/80 border border-emerald-200 text-emerald-900 self-start sm:self-auto font-mono">
-              एकूण निर्णय: {section2Items.length}
+            <div className="text-xs sm:text-sm font-bold px-3.5 py-1.5 rounded-xl bg-emerald-100/80 border border-emerald-200 text-emerald-900 self-start sm:self-auto font-mono">
+              {selectedGrSection === ALL_GR_SECTION_KEY
+                ? `एकूण निर्णय: ${section2Items.length}`
+                : `दाखवलेले निर्णय: ${section2Items.length} / ${grSectionCounts.total}`}
             </div>
           </div>
 
+          {/* =================================================================
+              प्रमुख जीआर सेक्शन कॅप्सूल बार (वरती ठळकपणे एका बाजूला एक)
+             ================================================================= */}
+          {effectiveGrSections.length > 0 && (
+            <div className="mt-5 p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-slate-50 via-white to-emerald-50/60 border-2 border-slate-200 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#df6b16] shrink-0" />
+                  <span className="text-xs sm:text-sm font-extrabold text-[#0b1e36] tracking-wide">
+                    विषयानुसार जीआर सेक्शन निवडा
+                  </span>
+                </div>
+                {selectedGrSection !== ALL_GR_SECTION_KEY && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGrSection(ALL_GR_SECTION_KEY)}
+                    className="text-xs font-bold text-[#df6b16] hover:text-[#b45309] underline cursor-pointer"
+                  >
+                    सर्व जीआर पहा
+                  </button>
+                )}
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="शासन निर्णय सेक्शन"
+                data-testid="gr-section-capsules"
+                className="flex flex-wrap items-center gap-2.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedGrSection === ALL_GR_SECTION_KEY}
+                  onClick={() => setSelectedGrSection(ALL_GR_SECTION_KEY)}
+                  className={`inline-flex items-center gap-2 rounded-full px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-extrabold border-2 transition-all cursor-pointer ${
+                    selectedGrSection === ALL_GR_SECTION_KEY
+                      ? 'bg-[#0b1e36] text-amber-300 border-[#0b1e36] shadow-md ring-2 ring-amber-400/50'
+                      : 'bg-white text-[#0b1e36] border-slate-300 hover:border-[#0b1e36] hover:bg-slate-50 shadow-2xs'
+                  }`}
+                >
+                  <span>सर्व जीआर</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-mono font-black ${
+                      selectedGrSection === ALL_GR_SECTION_KEY
+                        ? 'bg-amber-400 text-[#0b1e36]'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {grSectionCounts.total}
+                  </span>
+                </button>
+
+                {effectiveGrSections.map((sec) => {
+                  const isActive = selectedGrSection === sec;
+                  const count = grSectionCounts.bySection[sec] || 0;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setSelectedGrSection(sec)}
+                      className={`inline-flex items-center gap-2 rounded-full px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-extrabold border-2 transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0b1e36] text-amber-300 border-[#0b1e36] shadow-md ring-2 ring-amber-400/50'
+                          : 'bg-white text-[#0b1e36] border-emerald-300/90 hover:border-emerald-700 hover:bg-emerald-50/70 shadow-2xs'
+                      }`}
+                    >
+                      <span>{sec}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs font-mono font-black ${
+                          isActive
+                            ? 'bg-amber-400 text-[#0b1e36]'
+                            : 'bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {grSectionCounts.uncategorized > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedGrSection === UNCATEGORIZED_GR_SECTION_KEY}
+                    onClick={() => setSelectedGrSection(UNCATEGORIZED_GR_SECTION_KEY)}
+                    className={`inline-flex items-center gap-2 rounded-full px-4 sm:px-5 py-2 sm:py-2.5 text-xs sm:text-sm font-extrabold border-2 transition-all cursor-pointer ${
+                      selectedGrSection === UNCATEGORIZED_GR_SECTION_KEY
+                        ? 'bg-[#0b1e36] text-amber-300 border-[#0b1e36] shadow-md ring-2 ring-amber-400/50'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-slate-500 hover:bg-slate-50 shadow-2xs'
+                    }`}
+                  >
+                    <span>इतर जीआर</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-xs font-mono font-black ${
+                        selectedGrSection === UNCATEGORIZED_GR_SECTION_KEY
+                          ? 'bg-amber-400 text-[#0b1e36]'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {grSectionCounts.uncategorized}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Active Section Indicator Banner */}
+          {selectedGrSection !== ALL_GR_SECTION_KEY && (
+            <div className="mt-4 px-4 py-2.5 rounded-xl bg-[#0b1e36]/5 border border-[#0b1e36]/15 flex items-center justify-between gap-2">
+              <div className="text-xs sm:text-sm font-extrabold text-[#0b1e36]">
+                निवडलेला सेक्शन:{' '}
+                <span className="text-emerald-800">
+                  {selectedGrSection === UNCATEGORIZED_GR_SECTION_KEY ? 'इतर जीआर' : selectedGrSection}
+                </span>
+              </div>
+              <span className="text-xs font-mono font-bold text-slate-600">
+                {section2Items.length} जीआर
+              </span>
+            </div>
+          )}
+
           {/* Section 2 Cards Grid */}
-          <div className="mt-5">
+          <div className="mt-5" data-testid="gr-orders-grid">
             {section2Items.length === 0 ? (
-              <div className="p-6 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-sm sm:text-base">
-                सध्या कोणतेही शासन निर्णय उपलब्ध नाहीत.
+              <div className="p-8 text-center text-slate-600 bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-2">
+                <p className="text-sm sm:text-base font-bold text-[#0b1e36]">
+                  या सेक्शनमध्ये सध्या कोणताही शासन निर्णय उपलब्ध नाही.
+                </p>
+                {selectedGrSection !== ALL_GR_SECTION_KEY && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGrSection(ALL_GR_SECTION_KEY)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0b1e36] text-amber-300 text-xs font-bold hover:bg-[#17366d] cursor-pointer"
+                  >
+                    <span>सर्व शासन निर्णय पहा</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {section2Items.map((go, index) => {
+                  const candidateUrl = go.driveUrl || go.fileUrl;
+                  const safeUrl = isSafeGovOrderUrl(candidateUrl) ? candidateUrl : undefined;
                   return (
                     <article
                       key={go.id ? `${go.id}-${index}` : `go-s2-${index}`}
-                      onClick={() => { const url = go.driveUrl || go.fileUrl; if (url) window.open(url, '_blank') }}
-                      className="bg-gradient-to-b from-white to-emerald-50/30 rounded-xl border border-slate-200 hover:border-emerald-600 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between overflow-hidden group"
+                      className="bg-gradient-to-b from-white to-emerald-50/30 rounded-xl border border-slate-200 hover:border-emerald-600 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden group"
                     >
                       <div className="p-4 sm:p-5">
-                          <div className="flex items-center justify-between text-xs sm:text-sm text-slate-500 mb-2">
-                            <span className="font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded flex items-center gap-1">
-                              <FileText className="w-3 h-3 text-emerald-700" />
-                              {go.type}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-slate-500 mb-2">
+                          <span className="font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded flex items-center gap-1">
+                            <FileText className="w-3 h-3 text-emerald-700" />
+                            {go.type}
+                          </span>
+                          <span className="font-mono text-slate-600">{toEnglishDigits(go.date)}</span>
+                        </div>
+
+                        {go.section && (
+                          <div className="mb-2">
+                            <span className="inline-block text-[11px] font-extrabold text-[#0b1e36] bg-amber-100/90 border border-amber-300 px-2.5 py-0.5 rounded-full">
+                              {go.section}
                             </span>
-                            <span className="font-mono text-slate-600">{toEnglishDigits(go.date)}</span>
                           </div>
+                        )}
 
-                          <h3 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] group-hover:text-emerald-800 transition-colors line-clamp-2 leading-snug">
-                            {toEnglishDigits(go.title)}
-                          </h3>
+                        <h3 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] group-hover:text-emerald-800 transition-colors line-clamp-2 leading-snug">
+                          {toEnglishDigits(go.title)}
+                        </h3>
 
-                          {go.summary && (
-                            <p className="text-base text-slate-700 mt-2 line-clamp-3 leading-relaxed">
-                              {toEnglishDigits(go.summary)}
-                            </p>
-                          )}
+                        {go.summary && (
+                          <p className="text-base text-slate-700 mt-2 line-clamp-3 leading-relaxed">
+                            {toEnglishDigits(go.summary)}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="px-4 py-2.5 bg-emerald-50/70 group-hover:bg-emerald-100/70 border-t border-emerald-200/60 flex items-center justify-between text-sm font-bold text-emerald-800 group-hover:text-emerald-950 transition-colors">
-                        <span>{go.driveUrl || go.fileUrl ? '📄 फाइल / लिंक पहा' : 'अद्याप फाइल उपलब्ध नाही'}</span>
-                        <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                      </div>
+                      {safeUrl ? (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-4 py-2.5 bg-emerald-50/70 group-hover:bg-emerald-100/70 border-t border-emerald-200/60 flex items-center justify-between text-sm font-bold text-emerald-800 group-hover:text-emerald-950 transition-colors"
+                        >
+                          <span>📄 फाइल / लिंक पहा</span>
+                          <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                        </a>
+                      ) : (
+                        <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200/70 flex items-center justify-between text-sm font-semibold text-slate-500">
+                          <span>अद्याप फाइल उपलब्ध नाही</span>
+                        </div>
+                      )}
                     </article>
                   );
                 })}

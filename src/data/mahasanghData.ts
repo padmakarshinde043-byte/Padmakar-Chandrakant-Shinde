@@ -501,11 +501,19 @@ export interface GovOrder {
   title: string;
   date: string; // YYYY-MM-DD
   type: 'शासन निर्णय' | 'न्यायालयीन आदेश' | 'परिपत्रक';
-  fileUrl?: string; // Cloudinary URL (for images)
+  section?: string; // Custom GR Section heading (सेक्शन)
+  fileUrl?: string; // Cloudinary / server upload URL
   driveUrl?: string; // Google Drive link (for PDFs)
   summary?: string;
   createdAt: string;
 }
+
+export const INITIAL_GR_SECTIONS: string[] = [
+  'पदोन्नती व सेवाशर्ती',
+  'भरती व नियमावली',
+  'संवर्ग व सक्षमीकरण',
+  'भत्ते व वेतनश्रेणी',
+];
 
 export const INITIAL_GOV_ORDERS: GovOrder[] = [
   {
@@ -513,6 +521,7 @@ export const INITIAL_GOV_ORDERS: GovOrder[] = [
     title: "शिक्षण विभाग नवीन भरती प्रक्रिया नियमावली",
     date: "2026-11-05",
     type: "शासन निर्णय",
+    section: "भरती व नियमावली",
     summary: "शिक्षण विभागांतर्गत नवीन शिक्षक व केंद्रप्रमुख भरतीबाबतचे शासन निर्णय व मार्गदर्शक तत्त्वे.",
     createdAt: "2026-11-05T10:00:00Z"
   },
@@ -521,6 +530,7 @@ export const INITIAL_GOV_ORDERS: GovOrder[] = [
     title: "केंद्रप्रमुख पदोन्नती व सेवाविषयक अटींबाबत नवीन शासन निर्णय",
     date: "2026-10-25",
     type: "शासन निर्णय",
+    section: "पदोन्नती व सेवाशर्ती",
     summary: "शिक्षण विभागांतर्गत कार्यरत केंद्रप्रमुखांच्या सेवाज्येष्ठता आणि पदोन्नती प्रशिक्षणविषयक नवीन शासन निर्णय.",
     createdAt: "2026-10-25T10:00:00Z"
   },
@@ -529,6 +539,7 @@ export const INITIAL_GOV_ORDERS: GovOrder[] = [
     title: "प्राथमिक शिक्षण संवर्ग पुनर्रचना व केंद्रप्रमुख पदे सक्षमीकरण शासन निर्णय",
     date: "2026-10-18",
     type: "शासन निर्णय",
+    section: "संवर्ग व सक्षमीकरण",
     summary: "शासकीय आदेशानुसार राज्यातील केंद्रप्रमुख पदांचे कार्यक्षेत्र व प्रशासकीय अधिकारांचे सुसूत्रीकरण.",
     createdAt: "2026-10-18T10:00:00Z"
   },
@@ -537,6 +548,7 @@ export const INITIAL_GOV_ORDERS: GovOrder[] = [
     title: "केंद्रप्रमुख प्रवास भत्ता व साधनसामग्री तरतूद मंजुरी परिपत्रक",
     date: "2026-10-05",
     type: "परिपत्रक",
+    section: "भत्ते व वेतनश्रेणी",
     summary: "विस्तार अधिकारी व केंद्रप्रमुखांच्या क्षेत्रीय भेटींसाठी प्रवास भत्ता व तांत्रिक सुविधा निधी मंजुरी परिपत्रक.",
     createdAt: "2026-10-05T10:00:00Z"
   }

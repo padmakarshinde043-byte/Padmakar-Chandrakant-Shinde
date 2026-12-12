@@ -92,6 +92,7 @@ import {
   INITIAL_NEWS,
   INITIAL_APPLICATIONS,
   INITIAL_GOV_ORDERS,
+  INITIAL_GR_SECTIONS,
   INITIAL_LATEST_BANNERS,
   NewsItem,
   MembershipApplication,
@@ -102,6 +103,7 @@ import {
   testConnectionOncePerSession,
   fetchNewsCached,
   fetchGovOrders,
+  fetchGovOrderSections,
   saveNewsToFirestore,
   saveApplicationToFirestore,
   trackSingleApplicationDetailed,
@@ -188,6 +190,17 @@ export function App() {
       }
     } catch {}
     return INITIAL_GOV_ORDERS;
+  });
+
+  const [govOrderSections, setGovOrderSections] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('mahasangh_gov_order_sections_cache_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return INITIAL_GR_SECTIONS;
   });
 
   // News state (Starts from local storage or cached data, always newest first)
@@ -317,10 +330,11 @@ export function App() {
   const loadSecondaryPublicData = useCallback(() => {
     if (hasLoadedNewsAndOrdersRef.current) return;
     hasLoadedNewsAndOrdersRef.current = true;
-    Promise.allSettled([fetchNewsCached(false), fetchGovOrders(false)])
-      .then(([newsRes, govRes]) => {
+    Promise.allSettled([fetchNewsCached(false), fetchGovOrders(false), fetchGovOrderSections(false)])
+      .then(([newsRes, govRes, secRes]) => {
         if (newsRes.status === 'fulfilled') setNewsList(newsRes.value);
         if (govRes.status === 'fulfilled') setGovOrders(govRes.value);
+        if (secRes.status === 'fulfilled') setGovOrderSections(secRes.value);
       })
       .catch(() => {});
   }, []);
@@ -414,11 +428,19 @@ export function App() {
         });
       }
     };
+    const handleGovOrderSectionsSync = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (Array.isArray(customEvent.detail)) {
+        setGovOrderSections(customEvent.detail);
+      }
+    };
+    window.addEventListener('mahasangh_gov_order_sections_updated', handleGovOrderSectionsSync);
     window.addEventListener('mahasangh_approved_updated', handleApprovedSync);
     return () => {
       window.removeEventListener('mahasangh_app_photos_hydrated', handlePhotosHydrated);
       window.removeEventListener('mahasangh_news_updated', handleNewsSync);
       window.removeEventListener('mahasangh_banners_updated', handleBannersSync);
+      window.removeEventListener('mahasangh_gov_order_sections_updated', handleGovOrderSectionsSync);
       window.removeEventListener('mahasangh_approved_updated', handleApprovedSync);
     };
   }, []);
@@ -445,14 +467,20 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Manual News Refresh (Only reads Firestore when explicitly requested)
+  // Manual News & GR Refresh
   const handleRefreshNews = async () => {
     setIsRefreshingNews(true);
     try {
-      const freshNews = await fetchNewsCached(true);
+      const [freshNews, freshGovOrders, freshSections] = await Promise.all([
+        fetchNewsCached(true),
+        fetchGovOrders(true),
+        fetchGovOrderSections(true),
+      ]);
       setNewsList(freshNews);
+      setGovOrders(freshGovOrders);
+      setGovOrderSections(freshSections);
     } catch (err) {
-      console.warn('Failed to refresh news:', err);
+      console.warn('Failed to refresh news/GR:', err);
     } finally {
       setIsRefreshingNews(false);
     }
@@ -761,6 +789,8 @@ export function App() {
           onDeleteNews={handleDeleteNews}
           govOrders={govOrders}
           setGovOrders={setGovOrders}
+          govOrderSections={govOrderSections}
+          setGovOrderSections={setGovOrderSections}
           newsList={newsList}
           latestBanners={latestBanners}
           onAddLatestBanner={handleAddLatestBanner}
@@ -840,6 +870,7 @@ export function App() {
                 mode="news"
                 newsList={newsList}
                 govOrders={govOrders}
+                govOrderSections={govOrderSections}
                 selectedNews={selectedNews}
                 setSelectedNews={setSelectedNews}
                 onRefreshNews={handleRefreshNews}
@@ -853,6 +884,7 @@ export function App() {
                 mode="circulars"
                 newsList={newsList}
                 govOrders={govOrders}
+                govOrderSections={govOrderSections}
                 selectedNews={selectedNews}
                 setSelectedNews={setSelectedNews}
                 onRefreshNews={handleRefreshNews}

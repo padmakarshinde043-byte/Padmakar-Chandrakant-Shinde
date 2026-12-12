@@ -334,6 +334,7 @@ export const AdminBackupRestorePanel: React.FC<AdminBackupRestorePanelProps> = (
         'mahasangh_news_cache_v1',
         'mahasangh_banners_cache_v1',
         'mahasangh_gov_orders_cache_v1',
+        'mahasangh_gov_order_sections_cache_v1',
       ].forEach((k) => {
         try {
           localStorage.removeItem(k);

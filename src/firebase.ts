@@ -14,9 +14,11 @@ import {
   INITIAL_NEWS,
   INITIAL_APPLICATIONS,
   INITIAL_GOV_ORDERS,
+  INITIAL_GR_SECTIONS,
   INITIAL_LATEST_BANNERS,
   formatSequentialMemberNumber,
 } from './data/mahasanghData';
+import { sanitizeGrSectionsList } from './utils/grSections';
 import {
   DEFAULT_COUNTER_BASELINE,
   parseMemberNumberSeq,
@@ -94,6 +96,7 @@ export async function testConnectionOncePerSession(): Promise<boolean> {
 const NEWS_CACHE_KEY = 'mahasangh_news_cache_v2';
 const BANNER_CACHE_KEY = 'mahasangh_latest_banners_v1';
 const GOV_ORDERS_CACHE_KEY = 'mahasangh_gov_orders_cache_v1';
+const GOV_ORDER_SECTIONS_CACHE_KEY = 'mahasangh_gov_order_sections_cache_v1';
 const APPLICATIONS_STORAGE_KEY = 'mahasangh_applications';
 const ADMIN_APPS_CACHE_KEY = 'mahasangh_admin_applications_cache_v1';
 const CONTACTS_STORAGE_KEY = 'mahasangh_contacts_v1';
@@ -471,6 +474,113 @@ export async function deleteGovOrderFromFirestore(id: string): Promise<void> {
   const updated = current.filter((g) => g.id !== id);
   govOrdersLastFetchedAt = Date.now();
   safeStorageSet(GOV_ORDERS_CACHE_KEY, JSON.stringify(updated));
+}
+
+// -------------------------------------------------------------
+// GOV ORDER SECTIONS (शासन निर्णय सेक्शन)
+// -------------------------------------------------------------
+let govOrderSectionsInFlight: Promise<string[]> | null = null;
+let govOrderSectionsLastFetchedAt = 0;
+
+export async function fetchGovOrderSections(forceRefresh = false): Promise<string[]> {
+  if (!forceRefresh && govOrderSectionsLastFetchedAt > 0 && Date.now() - govOrderSectionsLastFetchedAt < SHORT_SESSION_TTL_MS) {
+    const cached = safeStorageGet(GOV_ORDER_SECTIONS_CACHE_KEY);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return sanitizeGrSectionsList(parsed);
+      } catch {}
+    }
+  }
+  if (!forceRefresh && govOrderSectionsInFlight) {
+    return govOrderSectionsInFlight;
+  }
+
+  const runFetch = (async (): Promise<string[]> => {
+    if (await isSqlBackendActive()) {
+      try {
+        const res = await sqlApiRequest<{ sections: string[]; configured?: boolean }>(
+          `/api/db/gov-order-sections${forceRefresh ? '?refresh=1' : ''}`
+        );
+        if (res && Array.isArray(res.sections)) {
+          const resolved = res.configured ? sanitizeGrSectionsList(res.sections) : INITIAL_GR_SECTIONS;
+          govOrderSectionsLastFetchedAt = Date.now();
+          safeStorageSet(GOV_ORDER_SECTIONS_CACHE_KEY, JSON.stringify(resolved));
+          return resolved;
+        }
+      } catch (e) {
+        console.warn('SQL gov order sections fetch failed, falling back to local:', e);
+      }
+    }
+
+    govOrderSectionsLastFetchedAt = Date.now();
+    const cached = safeStorageGet(GOV_ORDER_SECTIONS_CACHE_KEY);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return sanitizeGrSectionsList(parsed);
+      } catch {}
+    }
+    return INITIAL_GR_SECTIONS;
+  })().finally(() => {
+    govOrderSectionsInFlight = null;
+  });
+
+  if (!forceRefresh) {
+    govOrderSectionsInFlight = runFetch;
+  }
+  return runFetch;
+}
+
+export async function saveGovOrderSections(
+  sections: string[],
+  options?: { renameFrom?: string; renameTo?: string; removedSection?: string }
+): Promise<string[]> {
+  const sanitized = sanitizeGrSectionsList(sections);
+
+  if (await isSqlBackendActive()) {
+    await sqlApiRequest('/api/db/gov-order-sections', {
+      method: 'POST',
+      body: JSON.stringify({
+        sections: sanitized,
+        renameFrom: options?.renameFrom,
+        renameTo: options?.renameTo,
+        removedSection: options?.removedSection,
+      }),
+    });
+  }
+
+  govOrderSectionsLastFetchedAt = Date.now();
+  safeStorageSet(GOV_ORDER_SECTIONS_CACHE_KEY, JSON.stringify(sanitized));
+
+  // Keep cached govOrders in sync when a section is renamed or removed
+  if (options?.renameFrom || options?.removedSection) {
+    const cachedOrders = safeStorageGet(GOV_ORDERS_CACHE_KEY);
+    if (cachedOrders) {
+      try {
+        const parsed = JSON.parse(cachedOrders);
+        if (Array.isArray(parsed)) {
+          const synced = parsed.map((order: GovOrder) => {
+            if (options.renameFrom && options.renameTo && order.section === options.renameFrom) {
+              return { ...order, section: options.renameTo };
+            }
+            if (options.removedSection && order.section === options.removedSection) {
+              const { section: _drop, ...rest } = order;
+              return rest;
+            }
+            return order;
+          });
+          safeStorageSet(GOV_ORDERS_CACHE_KEY, JSON.stringify(synced));
+          govOrdersLastFetchedAt = Date.now();
+        }
+      } catch {}
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mahasangh_gov_order_sections_updated', { detail: sanitized }));
+  }
+  return sanitized;
 }
 
 // -------------------------------------------------------------

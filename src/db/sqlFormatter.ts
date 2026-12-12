@@ -250,12 +250,13 @@ export function generateFullSqlDump(
     lines.push(
       buildUpsertSql(
         'gov_orders',
-        ['id', 'title', 'order_date', 'order_type', 'file_url', 'drive_url', 'summary', 'created_at'],
+        ['id', 'title', 'order_date', 'order_type', 'section', 'file_url', 'drive_url', 'summary', 'created_at'],
         [
           String(order.id),
           String(order.title || ''),
           String(order.date || ''),
           String(order.type || 'शासन निर्णय'),
+          String(order.section || ''),
           String(order.fileUrl || ''),
           String(order.driveUrl || ''),
           String(order.summary || ''),

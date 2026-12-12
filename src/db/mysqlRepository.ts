@@ -43,6 +43,7 @@ import {
   resolveOfficialWorkingPlaceFromMember,
 } from '../utils/centerUpdateHelper';
 import { toEnglishDigits } from '../utils/formatters';
+import { normalizeGrSectionName, sanitizeGrSectionsList } from '../utils/grSections';
 import { computeNextVisitorStats } from '../utils/visitorCounter';
 import { WebsiteFeedbackRecord, computeRecordAverageRating } from '../utils/feedbackAnalytics';
 
@@ -1340,35 +1341,39 @@ export async function mysqlDeleteLatestBanner(bannerId: string): Promise<void> {
 }
 
 export async function mysqlListGovOrders(): Promise<GovOrder[]> {
-  await ensureMysqlSchema();
-  const pool = getMysqlPool();
-  const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM `gov_orders`');
-  return rows.map((r) => ({
-    id: String(r.id),
-    title: String(r.title || ''),
-    date: String(r.order_date || ''),
-    type: (r.order_type as GovOrder['type']) || 'शासन निर्णय',
-    ...(r.file_url ? { fileUrl: String(r.file_url) } : {}),
-    ...(r.drive_url ? { driveUrl: String(r.drive_url) } : {}),
-    ...(r.summary ? { summary: String(r.summary) } : {}),
-    createdAt: String(r.created_at || ''),
-  }));
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM `gov_orders`');
+    return rows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title || ''),
+      date: String(r.order_date || ''),
+      type: (r.order_type as GovOrder['type']) || 'शासन निर्णय',
+      ...(r.section ? { section: String(r.section) } : {}),
+      ...(r.file_url ? { fileUrl: String(r.file_url) } : {}),
+      ...(r.drive_url ? { driveUrl: String(r.drive_url) } : {}),
+      ...(r.summary ? { summary: String(r.summary) } : {}),
+      createdAt: String(r.created_at || ''),
+    }));
+  });
 }
 
 export async function mysqlSaveGovOrder(order: GovOrder): Promise<void> {
   return withMysqlSchemaRetry(async () => {
     const pool = getMysqlPool();
+    const cleanSection = normalizeGrSectionName(order.section);
     await pool.execute(
-      `INSERT INTO \`gov_orders\` (id, title, order_date, order_type, file_url, drive_url, summary, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO \`gov_orders\` (id, title, order_date, order_type, section, file_url, drive_url, summary, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          title = VALUES(title), order_date = VALUES(order_date), order_type = VALUES(order_type),
-         file_url = VALUES(file_url), drive_url = VALUES(drive_url), summary = VALUES(summary)`,
+         section = VALUES(section), file_url = VALUES(file_url), drive_url = VALUES(drive_url), summary = VALUES(summary)`,
       [
         String(order.id),
         String(order.title || ''),
         String(order.date || ''),
         String(order.type || 'शासन निर्णय'),
+        cleanSection,
         String(order.fileUrl || ''),
         String(order.driveUrl || ''),
         String(order.summary || ''),
@@ -1382,6 +1387,44 @@ export async function mysqlDeleteGovOrder(id: string): Promise<void> {
   await ensureMysqlSchema();
   const pool = getMysqlPool();
   await pool.execute('DELETE FROM `gov_orders` WHERE `id` = ?', [id]);
+}
+
+const GOV_ORDER_SECTIONS_SETTING_KEY = 'gov_order_sections';
+
+export async function mysqlGetGovOrderSections(): Promise<{ sections: string[]; configured: boolean }> {
+  const saved = await mysqlGetSystemSetting<{ sections?: string[] } | string[]>(GOV_ORDER_SECTIONS_SETTING_KEY);
+  if (!saved) {
+    return { sections: [], configured: false };
+  }
+  const rawArr = Array.isArray(saved) ? saved : Array.isArray(saved.sections) ? saved.sections : [];
+  return { sections: sanitizeGrSectionsList(rawArr), configured: true };
+}
+
+export async function mysqlSaveGovOrderSections(
+  sections: string[],
+  options?: { renameFrom?: string; renameTo?: string; removedSection?: string }
+): Promise<string[]> {
+  const sanitized = sanitizeGrSectionsList(sections);
+  return withMysqlSchemaRetry(async () => {
+    const pool = getMysqlPool();
+    await mysqlSaveSystemSetting(GOV_ORDER_SECTIONS_SETTING_KEY, {
+      sections: sanitized,
+      updatedAt: new Date().toISOString(),
+    });
+
+    const renameFrom = normalizeGrSectionName(options?.renameFrom);
+    const renameTo = normalizeGrSectionName(options?.renameTo);
+    if (renameFrom && renameTo && renameFrom !== renameTo) {
+      await pool.execute('UPDATE `gov_orders` SET `section` = ? WHERE `section` = ?', [renameTo, renameFrom]);
+    }
+
+    const removedSection = normalizeGrSectionName(options?.removedSection);
+    if (removedSection) {
+      await pool.execute("UPDATE `gov_orders` SET `section` = '' WHERE `section` = ?", [removedSection]);
+    }
+
+    return sanitized;
+  });
 }
 
 export async function mysqlListContacts(): Promise<Record<string, any>[]> {

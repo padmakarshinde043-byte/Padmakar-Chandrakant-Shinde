@@ -138,6 +138,7 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
       { name: 'title', definition: "VARCHAR(500) NOT NULL DEFAULT ''" },
       { name: 'order_date', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
       { name: 'order_type', definition: "VARCHAR(128) NOT NULL DEFAULT 'शासन निर्णय'" },
+      { name: 'section', definition: "VARCHAR(255) NOT NULL DEFAULT ''" },
       { name: 'file_url', definition: 'TEXT NULL' },
       { name: 'drive_url', definition: 'TEXT NULL' },
       { name: 'summary', definition: 'TEXT NULL' },

@@ -115,6 +115,7 @@ import { AdminBackupRestorePanel } from './AdminBackupRestorePanel';
 import { AdminWhatsappBroadcastPanel } from './AdminWhatsappBroadcastPanel';
 import { AdminPushNotificationPanel } from './AdminPushNotificationPanel';
 import { AdminMemberChangeRequestsPanel } from './AdminMemberChangeRequestsPanel';
+import { AdminGovOrdersPanel } from './AdminGovOrdersPanel';
 import {
   isSqlBackendActive,
   authApiRequest,
@@ -197,6 +198,8 @@ interface AdminTabProps {
   onDeleteNews?: (id: string) => void;
   govOrders: GovOrder[];
   setGovOrders: React.Dispatch<React.SetStateAction<GovOrder[]>>;
+  govOrderSections: string[];
+  setGovOrderSections: React.Dispatch<React.SetStateAction<string[]>>;
   newsList?: NewsItem[];
   latestBanners?: LatestBannerItem[];
   onAddLatestBanner?: (banner: LatestBannerItem) => Promise<void> | void;
@@ -406,6 +409,8 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   onDeleteNews,
   govOrders,
   setGovOrders,
+  govOrderSections,
+  setGovOrderSections,
   newsList = [],
   latestBanners = [],
   onAddLatestBanner,
@@ -6650,76 +6655,17 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               />
             )}
 
-            {/* Sub-tab 3.5: Gov Orders */}
+            {/* Sub-tab 3.5: Gov Orders & GR Sections (Super Admin + manageGovOrders Sub-Admin) */}
             {activeAdminSubTab === 'gov_order' && (currentUser?.isSuperAdmin || currentUser?.permissions.manageGovOrders) && (
-              <div className="space-y-6">
-              <div className="bg-white p-6 sm:p-8 rounded-xl border border-slate-200 shadow-xs max-w-3xl">
-                <h3 className="text-lg sm:text-xl font-bold text-[#17366d] mb-5">
-                  Upload GR / Order
-                </h3>
-                {goCreatedSuccess && (
-                  <div className="mb-4 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2 shadow-xs">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                    <span className="font-semibold">GR / Order published successfully.</span>
-                  </div>
-                )}
-                {goError && (
-                  <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                    <span>{goError}</span>
-                  </div>
-                )}
-                <form onSubmit={handleCreateGovOrder} className="space-y-4 text-xs">
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Title</label>
-                    <input type="text" value={goTitle} onChange={e => setGoTitle(e.target.value)} className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#10b981]" />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Type</label>
-                    <select value={goType} onChange={e => setGoType(e.target.value as any)} className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#10b981]">
-                       <option value="शासन निर्णय">Government Resolution (GR)</option>
-                       <option value="न्यायालयीन आदेश">Court Order</option>
-                       <option value="परिपत्रक">Circular</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Publish Date</label>
-                    <input type="date" value={goDate} onChange={e => setGoDate(e.target.value)} className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#10b981]" />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Upload File (Image Only)</label>
-                    <input type="file" onChange={handleGoFileUpload} className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#10b981]" />
-                    {goFileUrl && <div className="text-emerald-700 font-bold mt-2">File ready</div>}
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700 block mb-1">Google Drive Link (PDF)</label>
-                    <input type="url" value={goDriveUrl} onChange={e => setGoDriveUrl(e.target.value)} className="w-full p-2.5 border border-slate-300 rounded-lg focus:outline-none focus:border-[#10b981]" placeholder="https://drive.google.com/..." />
-                  </div>
-                  <button type="submit" disabled={isUploadingGoFile} className="bg-[#10b981] text-white font-bold py-2.5 px-6 rounded-lg text-xs disabled:opacity-50">
-                    {isUploadingGoFile ? 'Uploading...' : 'Publish'}
-                  </button>
-                </form>
-              </div>
-
-              <div className="bg-white p-6 sm:p-8 rounded-xl border border-slate-200 shadow-xs">
-                <h3 className="text-lg font-bold text-[#17366d] mb-4">
-                  Published GR & Orders
-                </h3>
-                <div className="space-y-3">
-                  {govOrders.map(go => (
-                      <div key={go.id} className="p-4 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
-                          <div>
-                              <div className="font-bold text-[#17366d]">{go.title}</div>
-                              <div className="text-xs text-slate-500">{go.type} · {go.date}</div>
-                          </div>
-                          <button onClick={() => handleDeleteGovOrder(go.id)} className="p-2 text-rose-600 hover:bg-rose-50 rounded" title="Delete">
-                              <Trash2 className="w-4 h-4" />
-                          </button>
-                      </div>
-                  ))}
-                </div>
-              </div>
-              </div>
+              <AdminGovOrdersPanel
+                govOrders={govOrders}
+                setGovOrders={setGovOrders}
+                govOrderSections={govOrderSections}
+                setGovOrderSections={setGovOrderSections}
+                cloudinaryConfig={cloudinaryConfig}
+                onRequestConfirm={(req) => setConfirmDialog(req)}
+                onFeedback={(text, type) => showAdminFeedback(text, type)}
+              />
             )}
 
             {/* Sub-tab: Manage Admins (Role-Based Access Control) */}
