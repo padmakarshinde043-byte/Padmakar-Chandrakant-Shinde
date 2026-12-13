@@ -5,6 +5,7 @@ import {
   computeRecordAverageRating,
   validateAndNormalizeFeedbackInput,
   computeFeedbackSummary,
+  sanitizePollPopupConfig,
 } from './feedbackAnalytics';
 
 test('clampStarRating bounds values cleanly between 0 and 5', () => {
@@ -34,6 +35,8 @@ test('validateAndNormalizeFeedbackInput normalizes partial ratings and trims sug
     suggestion: '   वेबसाइट अतिशय सुंदर आणि उपयुक्त आहे.   ',
     pagePath: '/membership',
     deviceType: 'mobile',
+    pollVersion: 2,
+    pollTitle: 'नवीन पोल',
   });
   assert.equal(res.valid, true);
   assert.ok(res.record);
@@ -44,6 +47,8 @@ test('validateAndNormalizeFeedbackInput normalizes partial ratings and trims sug
   assert.equal(res.record.suggestion, 'वेबसाइट अतिशय सुंदर आणि उपयुक्त आहे.');
   assert.equal(res.record.pagePath, '/membership');
   assert.equal(res.record.deviceType, 'mobile');
+  assert.equal(res.record.pollVersion, 2);
+  assert.equal(res.record.pollTitle, 'नवीन पोल');
 });
 
 test('computeFeedbackSummary aggregates overall average, per-criterion averages, and star distribution', () => {
@@ -74,4 +79,38 @@ test('computeFeedbackSummary aggregates overall average, per-criterion averages,
   assert.equal(summary.criteria.find((c) => c.key === 'overall')?.average, 4.5);
   assert.equal(summary.starDistribution[5], 1);
   assert.equal(summary.starDistribution[4], 1);
+});
+
+test('sanitizePollPopupConfig ensures at least one question stays enabled and preserves custom questions', () => {
+  const cfg = sanitizePollPopupConfig({
+    enabled: false,
+    pollVersion: 3,
+    title: '  मासिक दैनंदिनी सर्वेक्षण  ',
+    criteria: [
+      { key: 'design', enabled: false, labelMr: 'बंद प्रश्न' },
+      { key: 'navigation', enabled: false, labelMr: 'बंद प्रश्न 2' },
+      { key: 'speed', enabled: false, labelMr: 'बंद प्रश्न 3' },
+      { key: 'mobile', enabled: false, labelMr: 'बंद प्रश्न 4' },
+      { key: 'overall', enabled: false, labelMr: 'बंद प्रश्न 5' },
+    ],
+  });
+  assert.equal(cfg.enabled, false);
+  assert.equal(cfg.pollVersion, 3);
+  assert.equal(cfg.title, 'मासिक दैनंदिनी सर्वेक्षण');
+  // Fallback enables slot 0 if all disabled
+  assert.equal(cfg.criteria.some((c) => c.enabled), true);
+
+  const customCfg = sanitizePollPopupConfig({
+    enabled: true,
+    pollVersion: 4,
+    title: 'अधिवेशन पोल',
+    criteria: [
+      { key: 'design', enabled: true, labelMr: 'पुणे अधिवेशनासाठी आपली पसंती किती?', shortLabelMr: 'पुणे पसंती' },
+      { key: 'navigation', enabled: false, labelMr: 'निरोप' },
+    ],
+  });
+  const sum = computeFeedbackSummary([], customCfg.criteria);
+  assert.equal(sum.criteria[0].labelMr, 'पुणे अधिवेशनासाठी आपली पसंती किती?');
+  assert.equal(sum.criteria[0].shortLabelMr, 'पुणे पसंती');
+  assert.equal(sum.criteria[1].enabled, false);
 });

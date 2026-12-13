@@ -140,6 +140,10 @@ import {
 } from './src/utils/presidentQuickPin';
 import {
   WebsiteFeedbackRecord,
+  PollPopupConfig,
+  POLL_CONFIG_SETTING_KEY,
+  createDefaultPollPopupConfig,
+  sanitizePollPopupConfig,
   validateAndNormalizeFeedbackInput,
   computeFeedbackSummary,
 } from './src/utils/feedbackAnalytics';
@@ -3859,17 +3863,79 @@ app.delete('/api/db/contacts/:id', requireAdminOrSubAdmin('manageContactMessages
   }
 });
 
-// Website Rating & Feedback Popup API (Public POST with rate limit + validation; Admin-only GET/DELETE)
+// Website Poll & Feedback Popup API (Public GET config + POST with rate limit; Super Admin config update; Admin view/delete)
 const memoryWebsiteFeedbackStore: WebsiteFeedbackRecord[] = [];
+let cachedPollPopupConfig: PollPopupConfig | null = null;
+
+async function getPollPopupConfigUnified(): Promise<PollPopupConfig> {
+  if (cachedPollPopupConfig) {
+    return cachedPollPopupConfig;
+  }
+  if (isMysqlActive()) {
+    try {
+      const saved = await mysqlGetSystemSetting<Partial<PollPopupConfig>>(POLL_CONFIG_SETTING_KEY);
+      if (saved && typeof saved === 'object') {
+        cachedPollPopupConfig = sanitizePollPopupConfig(saved);
+        return cachedPollPopupConfig;
+      }
+    } catch (err) {
+      console.warn('[PollConfig] Failed reading MySQL poll config, using defaults:', err);
+    }
+  }
+  cachedPollPopupConfig = createDefaultPollPopupConfig();
+  return cachedPollPopupConfig;
+}
+
+async function savePollPopupConfigUnified(nextConfig: PollPopupConfig): Promise<PollPopupConfig> {
+  const clean = sanitizePollPopupConfig({
+    ...nextConfig,
+    updatedAt: new Date().toISOString(),
+  });
+  if (isMysqlActive()) {
+    await mysqlSaveSystemSetting(POLL_CONFIG_SETTING_KEY, clean);
+  }
+  cachedPollPopupConfig = clean;
+  return clean;
+}
+
+app.get('/api/db/poll-config', async (req, res) => {
+  try {
+    const config = await getPollPopupConfigUnified();
+    sendFreshJson(req, res, { status: 'success', config });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to load poll config' });
+  }
+});
+
+app.put('/api/admin/poll-config', requireSuperAdmin, async (req, res) => {
+  try {
+    const existing = await getPollPopupConfigUnified();
+    const raw = req.body?.config && typeof req.body.config === 'object' ? req.body.config : (req.body || {});
+    const bumpVersion = Boolean(req.body?.launchAsNewPoll);
+    const merged = sanitizePollPopupConfig({
+      ...raw,
+      pollVersion: bumpVersion
+        ? Math.max(existing.pollVersion + 1, Number(raw?.pollVersion || 0) || existing.pollVersion + 1)
+        : Number(raw?.pollVersion || existing.pollVersion) || existing.pollVersion,
+    });
+    const saved = await savePollPopupConfigUnified(merged);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ status: 'success', config: saved });
+  } catch (err: any) {
+    return res.status(500).json({ status: 'error', message: err?.message || 'Failed to save poll config' });
+  }
+});
 
 app.get('/api/db/feedback', requireAdminOrSubAdmin('manageContactMessages'), async (req, res) => {
   try {
-    const items = isMysqlActive()
-      ? await mysqlListWebsiteFeedback()
-      : [...memoryWebsiteFeedbackStore];
+    const [items, pollConfig] = await Promise.all([
+      isMysqlActive() ? mysqlListWebsiteFeedback() : Promise.resolve([...memoryWebsiteFeedbackStore]),
+      getPollPopupConfigUnified(),
+    ]);
     sendFreshJson(req, res, {
       items,
-      summary: computeFeedbackSummary(items),
+      pollConfig,
+      summary: computeFeedbackSummary(items, pollConfig.criteria),
     });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'Failed to load website feedback' });
@@ -3878,7 +3944,19 @@ app.get('/api/db/feedback', requireAdminOrSubAdmin('manageContactMessages'), asy
 
 app.post('/api/db/feedback', contactMailLimiter, async (req, res) => {
   try {
-    const validation = validateAndNormalizeFeedbackInput(req.body || {});
+    const pollConfig = await getPollPopupConfigUnified();
+    if (!pollConfig.enabled) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'सध्या पोल / अभिप्राय पॉप-अप तात्पुरते बंद आहे.',
+      });
+    }
+
+    const validation = validateAndNormalizeFeedbackInput({
+      ...(req.body || {}),
+      pollVersion: pollConfig.pollVersion,
+      pollTitle: pollConfig.title,
+    });
     if (!validation.valid || !validation.record) {
       return res.status(400).json({
         status: 'error',

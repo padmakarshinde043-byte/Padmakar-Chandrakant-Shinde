@@ -26,11 +26,33 @@ export interface WebsiteFeedbackRecord {
   suggestion: string;
   pagePath?: string;
   deviceType?: 'mobile' | 'desktop' | 'unknown';
+  pollVersion?: number;
+  pollTitle?: string;
   createdAt: string;
+}
+
+export interface PollCriterionConfig {
+  key: FeedbackCriterionKey;
+  enabled: boolean;
+  labelMr: string;
+  shortLabelMr: string;
+}
+
+export interface PollPopupConfig {
+  enabled: boolean;
+  pollVersion: number;
+  title: string;
+  subtitle: string;
+  suggestionPlaceholder: string;
+  thankYouTitle: string;
+  thankYouSubtitle: string;
+  criteria: PollCriterionConfig[];
+  updatedAt: string;
 }
 
 export interface FeedbackCriterionSummary {
   key: FeedbackCriterionKey;
+  enabled: boolean;
   labelMr: string;
   labelEn: string;
   shortLabelMr: string;
@@ -85,6 +107,91 @@ export const FEEDBACK_CRITERIA: FeedbackCriterionDef[] = [
     shortLabelMr: 'एकूण अनुभव',
   },
 ];
+
+export const POLL_CONFIG_SETTING_KEY = 'website_poll_popup_config_v1';
+
+export const DEFAULT_POLL_POPUP_CONFIG: PollPopupConfig = {
+  enabled: true,
+  pollVersion: 1,
+  title: 'वेबसाइट अभिप्राय (Feedback)',
+  subtitle: 'आपली वेबसाइट अधिक चांगली करण्यासाठी तुमचे 1 मिनिटाचे मत नोंदवा.',
+  suggestionPlaceholder: 'तुमच्या काही महत्त्वाच्या सूचना किंवा सुधारणा असल्यास येथे लिहा (ऐच्छिक)...',
+  thankYouTitle: 'तुमच्या अमूल्य अभिप्रायाबद्दल धन्यवाद!',
+  thankYouSubtitle: 'तुमचे मत महासंघाचे डिजिटल व्यासपीठ अधिक उत्कृष्ट करण्यासाठी मोलाचे ठरेल.',
+  criteria: FEEDBACK_CRITERIA.map((c) => ({
+    key: c.key,
+    enabled: true,
+    labelMr: c.labelMr,
+    shortLabelMr: c.shortLabelMr,
+  })),
+  updatedAt: '',
+};
+
+export function createDefaultPollPopupConfig(): PollPopupConfig {
+  return {
+    ...DEFAULT_POLL_POPUP_CONFIG,
+    criteria: DEFAULT_POLL_POPUP_CONFIG.criteria.map((c) => ({ ...c })),
+  };
+}
+
+export function sanitizePollPopupConfig(raw: any): PollPopupConfig {
+  const base = createDefaultPollPopupConfig();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const cleanText = (v: unknown, maxLen: number, fallback: string) => {
+    const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+    return s || fallback;
+  };
+
+  const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled;
+  const parsedVer = Number(raw.pollVersion);
+  const pollVersion =
+    Number.isInteger(parsedVer) && parsedVer >= 1 && parsedVer <= 100000
+      ? parsedVer
+      : base.pollVersion;
+
+  const rawCriteriaList = Array.isArray(raw.criteria) ? raw.criteria : [];
+  const rawByKey = new Map<string, any>();
+  for (const item of rawCriteriaList) {
+    if (item && typeof item === 'object' && typeof item.key === 'string') {
+      rawByKey.set(item.key, item);
+    }
+  }
+
+  const criteria: PollCriterionConfig[] = FEEDBACK_CRITERIA.map((def) => {
+    const incoming = rawByKey.get(def.key);
+    const labelMr = cleanText(incoming?.labelMr, 180, def.labelMr);
+    const derivedShort = labelMr.split(/[\s,:-|]+/).slice(0, 2).join(' ').slice(0, 24) || def.shortLabelMr;
+    const shortLabelMr = cleanText(incoming?.shortLabelMr, 28, derivedShort);
+    const critEnabled = typeof incoming?.enabled === 'boolean' ? incoming.enabled : true;
+    return {
+      key: def.key,
+      enabled: critEnabled,
+      labelMr,
+      shortLabelMr,
+    };
+  });
+
+  // Ensure at least one question remains enabled so the popup always has a valid rating question
+  if (!criteria.some((c) => c.enabled)) {
+    criteria[0].enabled = true;
+  }
+
+  return {
+    enabled,
+    pollVersion,
+    title: cleanText(raw.title, 140, base.title),
+    subtitle: cleanText(raw.subtitle, 260, base.subtitle),
+    suggestionPlaceholder: cleanText(raw.suggestionPlaceholder, 220, base.suggestionPlaceholder),
+    thankYouTitle: cleanText(raw.thankYouTitle, 140, base.thankYouTitle),
+    thankYouSubtitle: cleanText(raw.thankYouSubtitle, 240, base.thankYouSubtitle),
+    criteria,
+    updatedAt:
+      typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+        ? raw.updatedAt.trim().slice(0, 64)
+        : new Date().toISOString(),
+  };
+}
 
 export function clampStarRating(value: unknown): number {
   const num = Number(value);
@@ -158,6 +265,13 @@ export function validateAndNormalizeFeedbackInput(raw: Record<string, unknown>):
   const idRaw = String(raw.id ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
   const id = idRaw || `fb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
+  const parsedVersion = Number(raw.pollVersion);
+  const pollVersion =
+    Number.isInteger(parsedVersion) && parsedVersion >= 1 && parsedVersion <= 100000
+      ? parsedVersion
+      : 1;
+  const pollTitle = String(raw.pollTitle ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+
   const createdAt =
     typeof raw.createdAt === 'string' && raw.createdAt.trim()
       ? raw.createdAt.trim().slice(0, 64)
@@ -184,13 +298,16 @@ export function validateAndNormalizeFeedbackInput(raw: Record<string, unknown>):
       suggestion,
       pagePath,
       deviceType,
+      pollVersion,
+      ...(pollTitle ? { pollTitle } : {}),
       createdAt,
     },
   };
 }
 
 export function computeFeedbackSummary(
-  records: WebsiteFeedbackRecord[]
+  records: WebsiteFeedbackRecord[],
+  criteriaConfig?: PollCriterionConfig[]
 ): FeedbackAggregateSummary {
   const starDistribution: Record<1 | 2 | 3 | 4 | 5, number> = {
     1: 0,
@@ -200,16 +317,31 @@ export function computeFeedbackSummary(
     5: 0,
   };
 
+  const cfgByKey = new Map<FeedbackCriterionKey, PollCriterionConfig>();
+  if (Array.isArray(criteriaConfig)) {
+    for (const c of criteriaConfig) {
+      cfgByKey.set(c.key, c);
+    }
+  }
+
+  const resolvedCriteria = FEEDBACK_CRITERIA.map((c) => {
+    const cfg = cfgByKey.get(c.key);
+    return {
+      key: c.key,
+      enabled: cfg ? cfg.enabled : true,
+      labelMr: cfg?.labelMr || c.labelMr,
+      labelEn: c.labelEn,
+      shortLabelMr: cfg?.shortLabelMr || c.shortLabelMr,
+    };
+  });
+
   if (!Array.isArray(records) || records.length === 0) {
     return {
       totalResponses: 0,
       overallAverage: 0,
       withSuggestionsCount: 0,
-      criteria: FEEDBACK_CRITERIA.map((c) => ({
-        key: c.key,
-        labelMr: c.labelMr,
-        labelEn: c.labelEn,
-        shortLabelMr: c.shortLabelMr,
+      criteria: resolvedCriteria.map((c) => ({
+        ...c,
         average: 0,
         ratedCount: 0,
       })),
@@ -268,13 +400,10 @@ export function computeFeedbackSummary(
     overallAverage:
       overallCount > 0 ? Math.round((overallSum / overallCount) * 100) / 100 : 0,
     withSuggestionsCount,
-    criteria: FEEDBACK_CRITERIA.map((c) => {
+    criteria: resolvedCriteria.map((c) => {
       const bucket = criteriaSums[c.key];
       return {
-        key: c.key,
-        labelMr: c.labelMr,
-        labelEn: c.labelEn,
-        shortLabelMr: c.shortLabelMr,
+        ...c,
         average:
           bucket.count > 0 ? Math.round((bucket.sum / bucket.count) * 100) / 100 : 0,
         ratedCount: bucket.count,

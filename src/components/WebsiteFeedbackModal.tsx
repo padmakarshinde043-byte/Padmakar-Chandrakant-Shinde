@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { X, Star, CheckCircle2, Send } from 'lucide-react';
 import {
-  FEEDBACK_CRITERIA,
   FeedbackCriterionKey,
   FeedbackRatingsMap,
+  PollPopupConfig,
+  createDefaultPollPopupConfig,
 } from '../utils/feedbackAnalytics';
 import {
+  fetchPublicPollConfig,
   hasUserCompletedOrDismissedFeedback,
   markFeedbackPopupHandled,
   submitWebsiteFeedbackToEndpoint,
 } from '../services/feedbackService';
+import { toEnglishDigits } from '../utils/formatters';
 
 interface WebsiteFeedbackModalProps {
   /** Delay before showing popup automatically (default: 7000ms, within 5-10s window) */
@@ -31,6 +34,9 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
   disabled = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [pollConfig, setPollConfig] = useState<PollPopupConfig>(() =>
+    createDefaultPollPopupConfig()
+  );
   const [ratings, setRatings] = useState<FeedbackRatingsMap>(INITIAL_RATINGS);
   const [hoverRatings, setHoverRatings] = useState<FeedbackRatingsMap>(INITIAL_RATINGS);
   const [suggestion, setSuggestion] = useState('');
@@ -38,18 +44,34 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
-  // Trigger strictly once per browser after 5-10s (default 7s)
+  // Wait delayMs, then check server PollConfig (RAM-cached on server) so Super Admin ON/OFF & new poll topics take effect immediately
   useEffect(() => {
     if (disabled) return;
-    if (hasUserCompletedOrDismissedFeedback()) return;
+    let cancelled = false;
 
-    const timer = window.setTimeout(() => {
-      if (!hasUserCompletedOrDismissedFeedback()) {
+    const timer = window.setTimeout(async () => {
+      try {
+        const cfg = await fetchPublicPollConfig();
+        if (cancelled) return;
+        if (!cfg.enabled) return;
+        if (hasUserCompletedOrDismissedFeedback(cfg.pollVersion)) return;
+
+        setPollConfig(cfg);
+        setRatings(INITIAL_RATINGS);
+        setHoverRatings(INITIAL_RATINGS);
+        setSuggestion('');
+        setIsSubmitted(false);
+        setErrorMsg('');
         setIsOpen(true);
+      } catch {
+        // Silent fail so popup check never disrupts visitor browsing
       }
     }, delayMs);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [delayMs, disabled]);
 
   // Close on Escape key and lock background scroll while open
@@ -61,7 +83,7 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSubmitting) {
-        markFeedbackPopupHandled('dismissed');
+        markFeedbackPopupHandled('dismissed', pollConfig.pollVersion);
         setIsOpen(false);
       }
     };
@@ -71,10 +93,10 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, isSubmitting]);
+  }, [isOpen, isSubmitting, pollConfig.pollVersion]);
 
   const handleDismiss = () => {
-    markFeedbackPopupHandled('dismissed');
+    markFeedbackPopupHandled('dismissed', pollConfig.pollVersion);
     setIsOpen(false);
   };
 
@@ -83,13 +105,17 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
     if (errorMsg) setErrorMsg('');
   };
 
+  const activeCriteria = pollConfig.criteria.filter((c) => c.enabled);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
 
-    const hasAnyRating = Object.values(ratings).some((val) => val >= 1 && val <= 5);
+    const hasAnyRating = activeCriteria.some(
+      (c) => ratings[c.key] >= 1 && ratings[c.key] <= 5
+    );
     if (!hasAnyRating) {
-      setErrorMsg('कृपया किमान एका मुद्द्यासाठी स्टार रेटिंग निवडा.');
+      setErrorMsg('कृपया किमान एका प्रश्नासाठी स्टार रेटिंग निवडा.');
       return;
     }
 
@@ -111,22 +137,26 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
         suggestion,
         pagePath,
         deviceType,
+        pollVersion: pollConfig.pollVersion,
+        pollTitle: pollConfig.title,
       });
 
-      markFeedbackPopupHandled('submitted');
+      markFeedbackPopupHandled('submitted', pollConfig.pollVersion);
       setIsSubmitted(true);
 
       window.setTimeout(() => {
         setIsOpen(false);
       }, 2000);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'अभिप्राय पाठवताना तांत्रिक अडचण आली. कृपया पुन्हा प्रयत्न करा.');
+      setErrorMsg(
+        err?.message || 'अभिप्राय पाठवताना तांत्रिक अडचण आली. कृपया पुन्हा प्रयत्न करा.'
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || activeCriteria.length === 0) return null;
 
   return (
     <div
@@ -140,7 +170,7 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-[500px] max-h-[94vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-[#FBB03B]/45 overflow-hidden">
+      <div className="w-full max-w-[520px] max-h-[94vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-[#FBB03B]/45 overflow-hidden">
         {/* Deep Navy Brand Header (#0F254B) with Golden Yellow (#FBB03B) accent */}
         <div className="relative bg-gradient-to-r from-[#0b1e36] via-[#0F254B] to-[#163363] text-white px-4 sm:px-5 py-3.5 sm:py-4 border-b-2 border-[#FBB03B]">
           <button
@@ -167,10 +197,10 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
                 id="mhs-feedback-modal-title"
                 className="font-serifDevanagari text-base sm:text-lg font-extrabold text-white leading-tight"
               >
-                वेबसाइट अभिप्राय (Feedback)
+                {toEnglishDigits(pollConfig.title)}
               </h2>
               <p className="text-[11px] sm:text-xs text-amber-200/95 leading-snug mt-0.5">
-                आपली वेबसाइट अधिक चांगली करण्यासाठी तुमचे १ मिनिटाचे मत नोंदवा.
+                {toEnglishDigits(pollConfig.subtitle)}
               </p>
             </div>
           </div>
@@ -183,17 +213,17 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
               <CheckCircle2 className="w-8 h-8" />
             </div>
             <h3 className="font-serifDevanagari text-xl font-extrabold text-[#0F254B]">
-              तुमच्या अमूल्य अभिप्रायाबद्दल धन्यवाद!
+              {toEnglishDigits(pollConfig.thankYouTitle)}
             </h3>
             <p className="text-sm text-slate-600">
-              तुमचे मत महासंघाचे डिजिटल व्यासपीठ अधिक उत्कृष्ट करण्यासाठी मोलाचे ठरेल.
+              {toEnglishDigits(pollConfig.thankYouSubtitle)}
             </p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="px-4 sm:px-5 py-3.5 sm:py-4 space-y-3 bg-white">
-            {/* 5 Interactive Star Rating Criteria (Compact single-view layout) */}
+            {/* Configurable Star Rating Questions (1 to 5 questions) */}
             <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl bg-[#fbf8f2]/55 px-3 sm:px-3.5">
-              {FEEDBACK_CRITERIA.map((criterion) => {
+              {activeCriteria.map((criterion, idx) => {
                 const selectedVal = ratings[criterion.key];
                 const activeVal = hoverRatings[criterion.key] || selectedVal;
 
@@ -204,7 +234,7 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
                   >
                     <div className="min-w-0 pr-1">
                       <span className="text-[13px] sm:text-sm font-bold text-[#0F254B] leading-snug block">
-                        {criterion.index}. {criterion.labelMr}
+                        {toEnglishDigits(idx + 1)}. {toEnglishDigits(criterion.labelMr)}
                       </span>
                     </div>
 
@@ -250,14 +280,14 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
               })}
             </div>
 
-            {/* Optional Suggestion Textarea */}
+            {/* Optional Suggestion / Answer Textarea */}
             <div>
               <textarea
                 rows={2}
                 maxLength={1000}
                 value={suggestion}
                 onChange={(e) => setSuggestion(e.target.value)}
-                placeholder="तुमच्या काही महत्त्वाच्या सूचना किंवा सुधारणा असल्यास येथे लिहा (ऐच्छिक)..."
+                placeholder={toEnglishDigits(pollConfig.suggestionPlaceholder)}
                 className="allow-copy w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-[#0F254B] placeholder:text-slate-400 focus:border-[#0F254B] focus:outline-none focus:ring-2 focus:ring-[#FBB03B]/50 resize-none"
               />
             </div>
@@ -288,7 +318,7 @@ export const WebsiteFeedbackModal: React.FC<WebsiteFeedbackModalProps> = ({
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0F254B] to-[#193568] hover:from-[#163363] hover:to-[#1e407d] text-white font-extrabold text-sm shadow-md border-b-2 border-[#FBB03B] transition-all active:scale-[0.99] disabled:opacity-60 cursor-pointer whitespace-nowrap"
               >
                 <Send className="w-4 h-4 text-[#FBB03B] shrink-0" />
-                <span>{isSubmitting ? 'पाठवत आहे...' : 'अभिप्राय पाठवा'}</span>
+                <span>{isSubmitting ? 'पाठवत आहे...' : 'मत नोंदवा'}</span>
               </button>
             </div>
           </form>

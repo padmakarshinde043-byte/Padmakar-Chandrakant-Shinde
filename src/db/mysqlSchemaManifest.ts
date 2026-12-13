@@ -298,6 +298,8 @@ export const MYSQL_SCHEMA_MANIFEST: MysqlTableSpec[] = [
       { name: 'suggestion', definition: 'TEXT NULL' },
       { name: 'page_path', definition: "VARCHAR(255) NOT NULL DEFAULT '/'" },
       { name: 'device_type', definition: "VARCHAR(32) NOT NULL DEFAULT 'unknown'" },
+      { name: 'poll_version', definition: 'INT UNSIGNED NOT NULL DEFAULT 1' },
+      { name: 'poll_title', definition: "VARCHAR(255) NOT NULL DEFAULT ''" },
       { name: 'created_at', definition: "VARCHAR(64) NOT NULL DEFAULT ''" },
     ],
     indexes: [{ name: 'idx_feedback_created', definition: 'INDEX `idx_feedback_created` (`created_at`)' }],

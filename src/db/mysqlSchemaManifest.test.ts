@@ -12,7 +12,7 @@ import {
   isRecoverableMysqlSchemaError,
 } from './mysqlSchemaManifest';
 
-test('MYSQL_SCHEMA_MANIFEST defines all 16 core tables and every column used in mysqlRepository.ts', () => {
+test('MYSQL_SCHEMA_MANIFEST defines all 20 core tables and every column used in mysqlRepository.ts', () => {
   const tableNames = MYSQL_SCHEMA_MANIFEST.map((t) => t.table);
   assert.deepEqual(tableNames, [
     'applications',
@@ -31,8 +31,15 @@ test('MYSQL_SCHEMA_MANIFEST defines all 16 core tables and every column used in 
     'website_feedback',
     'member_change_requests',
     'letterpad_outward_entries',
+    'media_assets',
+    'member_pins',
+    'kendra_setups',
+    'kendra_diaries',
   ]);
   assert.ok(getTotalManifestColumnsCount() >= 130);
+  const feedbackSpec = MYSQL_SCHEMA_MANIFEST.find((t) => t.table === 'website_feedback');
+  assert.ok(feedbackSpec?.columns.some((c) => c.name === 'poll_version'));
+  assert.ok(feedbackSpec?.columns.some((c) => c.name === 'poll_title'));
 
   // Verify every table & column referenced by INSERT/UPDATE in mysqlRepository.ts is present in the manifest
   const repoSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/db/mysqlRepository.ts'), 'utf-8');
@@ -71,8 +78,8 @@ test('computeSchemaDiff identifies missing tables, missing columns on existing t
     existingIndexesByTable,
   });
 
-  // 13 missing tables should be queued for CREATE TABLE IF NOT EXISTS
-  assert.equal(diff.tablesToCreate.length, 13);
+  // 17 missing tables should be queued for CREATE TABLE IF NOT EXISTS
+  assert.equal(diff.tablesToCreate.length, 17);
   const createSql = buildCreateTableSql(diff.tablesToCreate[0]);
   assert.match(createSql, /^CREATE TABLE IF NOT EXISTS `/);
   assert.match(createSql, /CHARSET=utf8mb4/);

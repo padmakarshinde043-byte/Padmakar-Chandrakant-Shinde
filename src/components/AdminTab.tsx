@@ -16,10 +16,13 @@ import { MahasanghContactSystem } from './MahasanghContactSystem';
 import {
   fetchWebsiteFeedbackForAdmin,
   deleteWebsiteFeedbackForAdmin,
+  savePollConfigAsSuperAdmin,
 } from '../services/feedbackService';
 import {
   WebsiteFeedbackRecord,
   FeedbackAggregateSummary,
+  PollPopupConfig,
+  createDefaultPollPopupConfig,
   computeFeedbackSummary,
 } from '../utils/feedbackAnalytics';
 import {
@@ -1072,6 +1075,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   }
   const [contactMessages, setContactMessages] = useState<ContactMessage[]>([]);
   const [websiteFeedbackItems, setWebsiteFeedbackItems] = useState<WebsiteFeedbackRecord[]>([]);
+  const [websitePollConfig, setWebsitePollConfig] = useState<PollPopupConfig>(() =>
+    createDefaultPollPopupConfig()
+  );
   const [websiteFeedbackSummary, setWebsiteFeedbackSummary] = useState<FeedbackAggregateSummary>(() =>
     computeFeedbackSummary([])
   );
@@ -2368,6 +2374,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     try {
       const result = await fetchWebsiteFeedbackForAdmin();
       setWebsiteFeedbackItems(result.items);
+      setWebsitePollConfig(result.pollConfig);
       setWebsiteFeedbackSummary(result.summary);
     } catch (e) {
       console.warn('Failed to load website feedback:', e);
@@ -2376,12 +2383,25 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     }
   };
 
+  const handleSaveWebsitePollConfig = async (
+    nextConfig: PollPopupConfig,
+    launchAsNewPoll: boolean
+  ): Promise<PollPopupConfig> => {
+    const saved = await savePollConfigAsSuperAdmin({
+      config: nextConfig,
+      launchAsNewPoll,
+    });
+    setWebsitePollConfig(saved);
+    setWebsiteFeedbackSummary(computeFeedbackSummary(websiteFeedbackItems, saved.criteria));
+    return saved;
+  };
+
   const handleDeleteWebsiteFeedback = async (id: string) => {
     try {
       await deleteWebsiteFeedbackForAdmin(id);
       setWebsiteFeedbackItems((prev) => {
         const next = prev.filter((item) => item.id !== id);
-        setWebsiteFeedbackSummary(computeFeedbackSummary(next));
+        setWebsiteFeedbackSummary(computeFeedbackSummary(next, websitePollConfig.criteria));
         return next;
       });
     } catch (e) {
@@ -3142,9 +3162,9 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       key: 'rating',
       label:
         websiteFeedbackItems.length > 0
-          ? `Rating (${toEnglishDigits(websiteFeedbackItems.length)})`
-          : 'Rating',
-      shortLabel: 'Rating',
+          ? `POLLS (${toEnglishDigits(websiteFeedbackItems.length)})`
+          : 'POLLS',
+      shortLabel: 'POLLS',
       icon: <Star className="w-4 h-4 shrink-0 text-amber-500" />,
       badge: websiteFeedbackItems.length > 0 ? websiteFeedbackItems.length : undefined,
       allowed: Boolean(currentUser?.isSuperAdmin || currentUser?.permissions.manageContactMessages),
@@ -7120,14 +7140,17 @@ export const AdminTab: React.FC<AdminTabProps> = ({
               </div>
             )}
 
-            {/* Sub-tab: Website Rating & Feedback Summary */}
+            {/* Sub-tab: Website POLLS & Feedback Summary */}
             {activeAdminSubTab === 'rating' && (currentUser?.isSuperAdmin || currentUser?.permissions.manageContactMessages) && (
               <AdminRatingPanel
                 items={websiteFeedbackItems}
                 summary={websiteFeedbackSummary}
+                pollConfig={websitePollConfig}
+                isSuperAdmin={Boolean(currentUser?.isSuperAdmin)}
                 isLoading={isLoadingFeedback}
                 onRefresh={loadWebsiteFeedback}
                 onDelete={handleDeleteWebsiteFeedback}
+                onSavePollConfig={handleSaveWebsitePollConfig}
               />
             )}
 

@@ -1534,6 +1534,8 @@ export async function mysqlListWebsiteFeedback(): Promise<WebsiteFeedbackRecord[
         suggestion: String(r.suggestion || ''),
         pagePath: String(r.page_path || '/'),
         deviceType,
+        pollVersion: Number(r.poll_version || 1) || 1,
+        pollTitle: String(r.poll_title || ''),
         createdAt: String(r.created_at || ''),
       };
     });
@@ -1546,8 +1548,8 @@ export async function mysqlSaveWebsiteFeedback(entry: WebsiteFeedbackRecord): Pr
     await pool.execute(
       `INSERT INTO \`website_feedback\` (
         id, design_rating, navigation_rating, speed_rating, mobile_rating, overall_rating,
-        average_rating, suggestion, page_path, device_type, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        average_rating, suggestion, page_path, device_type, poll_version, poll_title, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(entry.id),
         Number(entry.designRating || 0),
@@ -1559,6 +1561,8 @@ export async function mysqlSaveWebsiteFeedback(entry: WebsiteFeedbackRecord): Pr
         String(entry.suggestion || ''),
         String(entry.pagePath || '/'),
         String(entry.deviceType || 'unknown'),
+        Math.max(1, Number(entry.pollVersion || 1) || 1),
+        String(entry.pollTitle || ''),
         String(entry.createdAt || new Date().toISOString()),
       ]
     );
