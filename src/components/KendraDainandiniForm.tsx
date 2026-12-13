@@ -78,9 +78,32 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   const [saveToast, setSaveToast] = useState<string>('');
   const [actionNotice, setActionNotice] = useState<string>('');
   const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
   const [pdfProgressText, setPdfProgressText] = useState<string>('');
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showSaveConfirmation = (msg: string, durationMs = 3800) => {
+    setSaveToast(msg);
+    if (typeof window !== 'undefined') {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setSaveToast('');
+        toastTimerRef.current = null;
+      }, durationMs);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const dropdownSchools = useMemo(() => buildAllDropdownSchools(setup), [setup]);
 
@@ -102,7 +125,7 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
     );
   }, [member.phone, selectedYear, selectedMonth]);
 
-  // Save edits instantly to localStorage; push to cloud DB only when user clicks "जतन करा"
+  // Save edits instantly to localStorage; push to cloud DB when user clicks "Save"
   const persistMonthRecords = async (
     nextRecords: DiaryDayRecord[],
     showFlash = false,
@@ -110,31 +133,38 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
   ) => {
     setRecords(nextRecords);
     const payload = buildPayload(nextRecords);
+    let localSavedOk = false;
 
     if (typeof window !== 'undefined') {
       try {
         const key = getKendraDiaryStorageKey(member.phone, selectedYear, selectedMonth);
         window.localStorage.setItem(key, JSON.stringify(payload));
+        localSavedOk = true;
       } catch {
         setActionNotice('ब्राऊझर स्टोरेज भरले असल्यास कृपया बॅकअप डाऊनलोड करून घ्या.');
       }
 
       if (syncToCloud) {
+        setIsSaving(true);
         setCloudState('syncing');
-        const res = await saveCloudKendraDiary(payload);
-        if (res.ok) {
-          setCloudState('synced');
-          if (showFlash) {
-            setSaveToast('दैनंदिनी क्लाउडवर सुरक्षित जतन केली!');
-            window.setTimeout(() => setSaveToast(''), 2500);
+        try {
+          const res = await saveCloudKendraDiary(payload);
+          if (res.ok) {
+            setCloudState('synced');
+            if (showFlash) {
+              showSaveConfirmation('डेटा यशस्वीरीत्या Save झाला! (क्लाउड व डिव्हाइसवर सुरक्षित)');
+            }
+          } else {
+            setCloudState('offline');
+            if (showFlash && localSavedOk) {
+              showSaveConfirmation('डेटा डिव्हाइसवर यशस्वीरीत्या Save झाला! (ऑफलाइन)');
+            }
           }
-        } else {
-          setCloudState('offline');
-          if (showFlash) {
-            setSaveToast('स्थानिक डिव्हाइसवर जतन केली (ऑफलाइन)');
-            window.setTimeout(() => setSaveToast(''), 3000);
-          }
+        } finally {
+          setIsSaving(false);
         }
+      } else if (showFlash && localSavedOk) {
+        showSaveConfirmation('बदल यशस्वीरीत्या Save केले!');
       }
     }
   };
@@ -149,8 +179,7 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
         ? localStored.records
         : buildInitialMonthDiary(selectedYear, selectedMonth, effectiveSchools)
     );
-    setSaveToast('शाळांची नावे व दैनंदिनी रिफ्रेश झाली!');
-    window.setTimeout(() => setSaveToast(''), 3000);
+    showSaveConfirmation('शाळांची नावे व दैनंदिनी रिफ्रेश झाली!', 3000);
   };
 
   const handlePlannedDayUpdate = (
@@ -182,7 +211,7 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
     const next = redistributePlannedSchools(records, setup.schools);
     void persistMonthRecords(next, false, false);
     setActionNotice(
-      `केंद्रातील ${setup.schools.length} शाळा रविवार व सुट्ट्या सोडून नियोजित भेटीत क्रमाने भरल्या आहेत. सर्व्हरवर सेव्ह करण्यासाठी 'जतन करा' दाबा.`
+      `केंद्रातील ${setup.schools.length} शाळा रविवार व सुट्ट्या सोडून नियोजित भेटीत क्रमाने भरल्या आहेत. सर्व्हरवर सेव्ह करण्यासाठी 'Save' बटण दाबा.`
     );
     window.setTimeout(() => setActionNotice(''), 4500);
   };
@@ -509,6 +538,17 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
             </span>
           </div>
 
+          {saveToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-emerald-900 text-xs sm:text-sm font-extrabold shadow-2xs"
+            >
+              <Check className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>{saveToast}</span>
+            </div>
+          )}
+
           {actionNotice && (
             <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
               <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" />
@@ -516,15 +556,20 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => void persistMonthRecords(records, true, true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+                disabled={isSaving}
+                className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-70 text-white font-black text-sm sm:text-base tracking-wide cursor-pointer shadow-md ring-2 ring-emerald-300/70 transition-all"
               >
-                <Save className="w-4 h-4" />
-                <span>जतन करा</span>
+                {isSaving ? (
+                  <RefreshCw className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Save className="w-5 h-5" />
+                )}
+                <span>{isSaving ? 'Saving...' : 'Save'}</span>
               </button>
 
               {activeTab === 'planned' && (
@@ -858,7 +903,54 @@ export const KendraDainandiniForm: React.FC<KendraDainandiniFormProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Bottom Prominent Save Bar */}
+        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs font-semibold text-slate-600">
+            दैनंदिनीत केलेले सर्व बदल कायमस्वरूपी जतन करण्यासाठी <strong>Save</strong> बटणावर क्लिक करा.
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void persistMonthRecords(records, true, true)}
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-70 text-white font-black text-sm sm:text-base tracking-wide cursor-pointer shadow-md ring-2 ring-emerald-300/70 transition-all"
+            >
+              {isSaving ? (
+                <RefreshCw className="w-5 h-5 animate-spin" />
+              ) : (
+                <Save className="w-5 h-5" />
+              )}
+              <span>{isSaving ? 'Saving...' : 'Save'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isGeneratingPdf}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0b1e36] hover:bg-slate-800 disabled:opacity-70 text-white font-extrabold text-xs sm:text-sm cursor-pointer shadow-2xs"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>
+                {isGeneratingPdf
+                  ? pdfProgressText || 'PDF तयार होत आहे...'
+                  : '4 पानांची PDF डाऊनलोड करा'}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
+
+      {/* Screen-wide Floating Confirmation Toast when Data is Saved */}
+      {saveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-5 py-3 rounded-xl bg-[#059669] text-white font-extrabold text-sm sm:text-base shadow-2xl border-2 border-emerald-200 flex items-center gap-2.5"
+        >
+          <Check className="w-5 h-5 shrink-0 text-white" />
+          <span>{saveToast}</span>
+        </div>
+      )}
 
       {/* =====================================================================
           Strict 4-Page Black & White A4 Portrait Print Output (Fallback Ctrl+P)
