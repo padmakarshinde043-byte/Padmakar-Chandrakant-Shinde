@@ -62,12 +62,18 @@ export const AdvisoryBoardTab: React.FC = () => {
   const dbMargdarshak = allLeaders.filter((l) => isMargdarshakLeader(l));
   const margdarshakList = dbMargdarshak.length > 0 ? dbMargdarshak : DEFAULT_MARGDARSHAK_SEED;
 
-  const renderPersonCard = (leader: Leader) => (
+  const renderPersonCard = (leader: Leader, coreTeamOnlyName = false) => (
     <div
       key={(leader.id || leader.name) + (leader.region || '')}
       className="bg-white rounded-xl border border-slate-200 hover:border-amber-400 shadow-2xs hover:shadow-md transition-all flex flex-col items-center p-3.5 text-center group overflow-hidden"
     >
-      <div className="w-full h-48 sm:h-60 lg:h-64 bg-slate-100 flex items-center justify-center mb-3 rounded-lg overflow-hidden border border-slate-200 group-hover:border-amber-200 transition-colors relative shrink-0">
+      <div
+        className={
+          coreTeamOnlyName
+            ? 'w-28 h-32 sm:w-36 sm:h-40 lg:w-40 lg:h-44 mx-auto bg-slate-100 flex items-center justify-center mb-2.5 rounded-lg overflow-hidden border border-slate-200 group-hover:border-amber-200 transition-colors relative shrink-0'
+            : 'w-full h-48 sm:h-60 lg:h-64 bg-slate-100 flex items-center justify-center mb-3 rounded-lg overflow-hidden border border-slate-200 group-hover:border-amber-200 transition-colors relative shrink-0'
+        }
+      >
         {leader.photo ? (
           <img
             src={leader.photo}
@@ -76,9 +82,11 @@ export const AdvisoryBoardTab: React.FC = () => {
             className="w-full h-full object-cover object-top"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 bg-gradient-to-b from-slate-50 to-slate-100">
-            <ImageIcon className="w-9 h-9 opacity-45" />
-            <span className="text-xs font-semibold mt-1.5 text-slate-500">फोटो उपलब्ध नाही</span>
+          <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 bg-gradient-to-b from-slate-50 to-slate-100 px-1">
+            <ImageIcon className={coreTeamOnlyName ? 'w-7 h-7 opacity-45' : 'w-9 h-9 opacity-45'} />
+            <span className={coreTeamOnlyName ? 'text-[11px] font-semibold mt-1 text-slate-500' : 'text-xs font-semibold mt-1.5 text-slate-500'}>
+              फोटो उपलब्ध नाही
+            </span>
           </div>
         )}
       </div>
@@ -87,13 +95,17 @@ export const AdvisoryBoardTab: React.FC = () => {
         <h3 className="font-serifDevanagari text-base sm:text-lg font-bold text-[#0b1e36] leading-snug group-hover:text-amber-800 transition-colors">
           {leader.name}
         </h3>
-        <p className="text-sm sm:text-base font-bold text-amber-800 tracking-wide">
-          {leader.role}
-        </p>
-        {leader.region && leader.region !== '.' && (
-          <p className="text-sm font-medium text-slate-600">
-            {leader.region}
-          </p>
+        {!coreTeamOnlyName && (
+          <>
+            <p className="text-sm sm:text-base font-bold text-amber-800 tracking-wide">
+              {leader.role}
+            </p>
+            {leader.region && leader.region !== '.' && (
+              <p className="text-sm font-medium text-slate-600">
+                {leader.region}
+              </p>
+            )}
+          </>
         )}
       </div>
     </div>
@@ -143,7 +155,7 @@ export const AdvisoryBoardTab: React.FC = () => {
           )}
         </section>
 
-        {/* 2. खालचा विभाग: राज्य सल्लागार */}
+        {/* 2. खालचा विभाग: राज्य कोअर टीम */}
         <section className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-xs">
           <div className="pb-4 mb-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -152,10 +164,10 @@ export const AdvisoryBoardTab: React.FC = () => {
               </div>
               <div>
                 <h2 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-[#0b1e36]">
-                  राज्य सल्लागार
+                  राज्य कोअर टीम
                 </h2>
                 <p className="text-sm text-slate-600">
-                  महासंघाचे सन्माननीय राज्य सल्लागार
+                  महासंघाची राज्य कोअर टीम
                 </p>
               </div>
             </div>
@@ -165,7 +177,7 @@ export const AdvisoryBoardTab: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            {margdarshakList.map((leader) => renderPersonCard(leader))}
+            {margdarshakList.map((leader) => renderPersonCard(leader, true))}
           </div>
         </section>
       </div>
