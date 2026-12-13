@@ -399,3 +399,21 @@ export function buildDiaryCsvExport(
 
   return '\uFEFF' + lines.join('\n');
 }
+
+/**
+ * Formats an administrative body label (e.g. Panchayat Samiti or Zilla Parishad)
+ * alongside its parent taluka/district without repeating the same name twice.
+ */
+export function formatAdminBodyWithParent(primaryRaw: unknown, parentRaw: unknown): string {
+  const primary = toEnglishDigits(String(primaryRaw ?? '')).replace(/\s+/g, ' ').trim();
+  const parent = toEnglishDigits(String(parentRaw ?? '')).replace(/\s+/g, ' ').trim();
+  if (!primary && !parent) return '-';
+  if (!primary) return parent;
+  if (!parent) return primary;
+
+  if (primary.toLowerCase().includes(parent.toLowerCase())) {
+    return primary;
+  }
+  return `${primary} (${parent})`;
+}
+

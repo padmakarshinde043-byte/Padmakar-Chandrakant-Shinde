@@ -3,6 +3,7 @@ import {
   DiaryDayRecord,
   KendraSetupProfile,
   MARATHI_MONTHS,
+  formatAdminBodyWithParent,
   resolveEffectiveActualForDay,
 } from './kendraDiary';
 
@@ -20,12 +21,12 @@ const A4_MM_HEIGHT = 297;
 const CANVAS_W = 2480;
 const CANVAS_H = 3508;
 
-// DTP Page Margins (~15mm left binding margin, ~8mm right, ~7mm top/bottom)
-const MARGIN_LEFT = 180;
-const MARGIN_RIGHT = 92;
-const MARGIN_TOP = 84;
-const MARGIN_BOTTOM = 72;
-const CONTENT_W = CANVAS_W - MARGIN_LEFT - MARGIN_RIGHT; // 2208 px
+// DTP Page Margins (~14mm left binding margin, ~7mm right, ~6mm top/bottom)
+const MARGIN_LEFT = 165;
+const MARGIN_RIGHT = 85;
+const MARGIN_TOP = 72;
+const MARGIN_BOTTOM = 60;
+const CONTENT_W = CANVAS_W - MARGIN_LEFT - MARGIN_RIGHT; // 2230 px
 
 const FONT_FAMILY = "'Noto Sans Devanagari', 'Nirmala UI', 'Mangal', sans-serif";
 
@@ -202,7 +203,6 @@ function renderDiaryPageCanvas(params: {
   monthName: string;
   year: number;
   sectionLabel: string;
-  pageBadge: string;
   mode: 'planned' | 'actual';
   rows: DiaryDayRecord[];
   showSignature: boolean;
@@ -212,7 +212,6 @@ function renderDiaryPageCanvas(params: {
     monthName,
     year,
     sectionLabel,
-    pageBadge,
     mode,
     rows,
     showSignature,
@@ -230,24 +229,12 @@ function renderDiaryPageCanvas(params: {
 
   let cursorY = MARGIN_TOP;
 
-  // 1. DTP Top Title Bar + Page Badge
-  ctx.font = `800 50px ${FONT_FAMILY}`;
+  // 1. DTP Top Title Bar (no right-corner page/date badge box)
+  ctx.font = `800 56px ${FONT_FAMILY}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   const mainTitle = cleanText(`समूह साधन केंद्र समन्वयक मासिक दैनंदिनी — ${sectionLabel}`);
-  ctx.fillText(mainTitle, MARGIN_LEFT, cursorY + 44);
-
-  const cleanBadge = cleanText(pageBadge);
-  ctx.font = `700 33px ${FONT_FAMILY}`;
-  const badgeTextW = ctx.measureText(cleanBadge).width;
-  const badgeBoxW = badgeTextW + 38;
-  const badgeBoxH = 54;
-  const badgeBoxX = MARGIN_LEFT + CONTENT_W - badgeBoxW;
-  const badgeBoxY = cursorY + 2;
-  drawRoundedOrCrispBox(ctx, badgeBoxX, badgeBoxY, badgeBoxW, badgeBoxH, '#ffffff', '#000000', 2.5);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#000000';
-  ctx.fillText(cleanBadge, badgeBoxX + badgeBoxW / 2, badgeBoxY + 38);
+  ctx.fillText(mainTitle, MARGIN_LEFT, cursorY + 48);
 
   cursorY += 66;
 
@@ -255,17 +242,17 @@ function renderDiaryPageCanvas(params: {
   ctx.fillStyle = '#000000';
   ctx.fillRect(MARGIN_LEFT, cursorY, CONTENT_W, 4);
   ctx.fillRect(MARGIN_LEFT, cursorY + 9, CONTENT_W, 1.5);
-  cursorY += 22;
+  cursorY += 20;
 
   // 2. DTP Metadata Header Box
-  const metaBoxH = 138;
+  const metaBoxH = 152;
   drawRoundedOrCrispBox(ctx, MARGIN_LEFT, cursorY, CONTENT_W, metaBoxH, '#f8f8f8', '#000000', 2.5);
 
   const metaPadX = 24;
   const metaCol1X = MARGIN_LEFT + metaPadX;
-  const metaCol2X = MARGIN_LEFT + Math.round(CONTENT_W * 0.50);
-  const metaRow1Y = cursorY + 52;
-  const metaRow2Y = cursorY + 108;
+  const metaCol2X = MARGIN_LEFT + Math.round(CONTENT_W * 0.49);
+  const metaRow1Y = cursorY + 56;
+  const metaRow2Y = cursorY + 118;
 
   const drawLabeledMeta = (
     x: number,
@@ -280,17 +267,17 @@ function renderDiaryPageCanvas(params: {
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       if (i > 0) {
-        ctx.font = `400 34px ${FONT_FAMILY}`;
+        ctx.font = `400 39px ${FONT_FAMILY}`;
         const sep = '  |  ';
         ctx.fillText(sep, curX, y);
         curX += ctx.measureText(sep).width;
       }
-      ctx.font = `700 34px ${FONT_FAMILY}`;
+      ctx.font = `700 39px ${FONT_FAMILY}`;
       const lbl = `${part.label} `;
       ctx.fillText(lbl, curX, y);
       curX += ctx.measureText(lbl).width;
 
-      ctx.font = `600 34px ${FONT_FAMILY}`;
+      ctx.font = `600 39px ${FONT_FAMILY}`;
       let val = cleanText(part.value);
       const maxValW = Math.max(80, maxRightX - curX);
       while (val.length > 3 && ctx.measureText(val).width > maxValW) {
@@ -313,7 +300,7 @@ function renderDiaryPageCanvas(params: {
   drawLabeledMeta(
     metaCol1X,
     metaRow2Y,
-    [{ label: 'पंचायत समिती:', value: `${setup.panchayatSamiti || '-'} (${setup.taluka || '-'})` }],
+    [{ label: 'पंचायत समिती:', value: formatAdminBodyWithParent(setup.panchayatSamiti, setup.taluka) }],
     metaCol2X - 18
   );
 
@@ -335,31 +322,31 @@ function renderDiaryPageCanvas(params: {
   drawLabeledMeta(
     metaCol2X + 12,
     metaRow2Y,
-    [{ label: 'जिल्हा परिषद:', value: `${setup.zillaParishad || '-'} (${setup.district || '-'})` }],
+    [{ label: 'जिल्हा परिषद:', value: formatAdminBodyWithParent(setup.zillaParishad, setup.district) }],
     MARGIN_LEFT + CONTENT_W - metaPadX
   );
 
-  cursorY += metaBoxH + 20;
+  cursorY += metaBoxH + 18;
 
-  // 3. Table Column Geometry
-  const col1W = 370; // दिनांक व वार
-  const col2W = 998; // शाळा भेट
-  const col3W = CONTENT_W - col1W - col2W; // कामाचे स्वरूप (840px)
+  // 3. Table Column Geometry (Narrower School column, generous Work Type column ~51%)
+  const col1W = 355; // दिनांक व वार
+  const col2W = 735; // शाळा भेट
+  const col3W = CONTENT_W - col1W - col2W; // कामाचे स्वरूप (1140px)
 
   const col1X = MARGIN_LEFT;
   const col2X = col1X + col1W;
   const col3X = col2X + col2W;
 
-  const signatureReservedH = showSignature ? 185 : 0;
-  const theadH = 74;
+  const signatureReservedH = showSignature ? 178 : 0;
+  const theadH = 82;
   const maxTableBottomY = CANVAS_H - MARGIN_BOTTOM - signatureReservedH;
   const availableBodyH = Math.max(600, maxTableBottomY - (cursorY + theadH));
 
-  // Enlarged, high-legibility DTP cell typography (~9.5pt at 300 DPI)
-  const cellFont = `500 39px ${FONT_FAMILY}`;
-  const cellBoldFont = `700 39px ${FONT_FAMILY}`;
-  const lineH = 48;
-  const cellPadX = 20;
+  // Enlarged, high-legibility DTP cell typography (~11pt at 300 DPI)
+  const cellFont = `500 45px ${FONT_FAMILY}`;
+  const cellBoldFont = `700 45px ${FONT_FAMILY}`;
+  const lineH = 54;
+  const cellPadX = 18;
   const cellPadY = 14;
   const splitGap = 18;
 
@@ -387,8 +374,8 @@ function renderDiaryPageCanvas(params: {
         schoolAfternoonLines: [],
         workMorningLines: [],
         workAfternoonLines: [],
-        minHeight: 112,
-        renderHeight: 112,
+        minHeight: 118,
+        renderHeight: 118,
       };
     }
 
@@ -409,7 +396,7 @@ function renderDiaryPageCanvas(params: {
       const topLines = Math.max(sm.length, wm.length);
       const botLines = Math.max(sa.length, wa.length);
       const contentH = (topLines + botLines) * lineH + splitGap + cellPadY * 2;
-      const minH = Math.max(138, contentH);
+      const minH = Math.max(154, contentH);
       return {
         rec,
         isHoliday: false,
@@ -427,7 +414,7 @@ function renderDiaryPageCanvas(params: {
     const sm = wrapTextToLines(ctx, morningSchool, col2InnerW, cellFont);
     const wm = wrapTextToLines(ctx, morningWork, col3InnerW, cellFont);
     const maxLines = Math.max(sm.length, wm.length, 2);
-    const minH = Math.max(122, maxLines * lineH + cellPadY * 2);
+    const minH = Math.max(136, maxLines * lineH + cellPadY * 2);
 
     return {
       rec,
@@ -443,18 +430,18 @@ function renderDiaryPageCanvas(params: {
     };
   });
 
-  // Compact balanced row heights so cells never look oversized around text
+  // Balanced row heights so enlarged text fills the page cleanly without awkward gaps
   const totalMinH = measuredRows.reduce((sum, r) => sum + r.minHeight, 0);
   if (totalMinH <= availableBodyH) {
     const extraPerRow = (availableBodyH - totalMinH) / Math.max(1, measuredRows.length);
-    const clampedExtra = Math.min(28, extraPerRow);
+    const clampedExtra = Math.min(44, extraPerRow);
     for (const r of measuredRows) {
       r.renderHeight = Math.round(r.minHeight + clampedExtra);
     }
   } else {
     const scale = availableBodyH / totalMinH;
     for (const r of measuredRows) {
-      r.renderHeight = Math.max(96, Math.floor(r.minHeight * scale));
+      r.renderHeight = Math.max(102, Math.floor(r.minHeight * scale));
     }
   }
 
@@ -464,7 +451,7 @@ function renderDiaryPageCanvas(params: {
   ctx.fillRect(col2X, cursorY, 2, theadH);
   ctx.fillRect(col3X, cursorY, 2, theadH);
 
-  ctx.font = `800 38px ${FONT_FAMILY}`;
+  ctx.font = `800 44px ${FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const theadMidY = cursorY + theadH / 2 + 3;
@@ -497,16 +484,16 @@ function renderDiaryPageCanvas(params: {
     ctx.fillStyle = '#000000';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.font = `700 37px ${FONT_FAMILY}`;
+    ctx.font = `700 43px ${FONT_FAMILY}`;
     const dateStr = cleanText(row.rec.dateLabel);
     const dayStr = `(${cleanText(row.rec.dayName)})`;
     const dateBlockCenterY = rowY + rowH / 2;
     ctx.fillText(dateStr, col1X + col1W / 2, dateBlockCenterY - 6);
-    ctx.font = `600 31px ${FONT_FAMILY}`;
-    ctx.fillText(dayStr, col1X + col1W / 2, dateBlockCenterY + 34);
+    ctx.font = `600 35px ${FONT_FAMILY}`;
+    ctx.fillText(dayStr, col1X + col1W / 2, dateBlockCenterY + 38);
 
     if (row.isHoliday) {
-      ctx.font = `700 37px ${FONT_FAMILY}`;
+      ctx.font = `700 43px ${FONT_FAMILY}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(row.holidayText, col2X + cellPadX, rowY + rowH / 2 + 2);
@@ -516,7 +503,7 @@ function renderDiaryPageCanvas(params: {
       const topBlockH = topLines * lineH;
       const botBlockH = botLines * lineH;
       const totalInnerH = topBlockH + splitGap + botBlockH;
-      const baselineOffset = 34;
+      const baselineOffset = 39;
       const topStartY = rowY + Math.max(cellPadY, (rowH - totalInnerH) / 2) + baselineOffset;
       const dividerY = Math.round(topStartY - baselineOffset + topBlockH + splitGap / 2);
       const botStartY = dividerY + Math.round(splitGap / 2) + baselineOffset;
@@ -574,7 +561,7 @@ function renderDiaryPageCanvas(params: {
     } else {
       const sBlockH = row.schoolMorningLines.length * lineH;
       const wBlockH = row.workMorningLines.length * lineH;
-      const baselineOffset = 34;
+      const baselineOffset = 39;
       const sStartY = rowY + (rowH - sBlockH) / 2 + baselineOffset;
       const wStartY = rowY + (rowH - wBlockH) / 2 + baselineOffset;
 
@@ -634,16 +621,16 @@ function renderDiaryPageCanvas(params: {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
 
-    ctx.font = `800 35px ${FONT_FAMILY}`;
-    ctx.fillText('केंद्रप्रमुख स्वाक्षरी व शिक्का', leftSigCenter, sigBaseY - 32);
-    ctx.fillText('शिक्षण विस्तार अधिकारी स्वाक्षरी', rightSigCenter, sigBaseY - 32);
+    ctx.font = `800 41px ${FONT_FAMILY}`;
+    ctx.fillText('केंद्रप्रमुख', leftSigCenter, sigBaseY - 32);
+    ctx.fillText('शिक्षण विस्तार अधिकारी', rightSigCenter, sigBaseY - 32);
 
-    ctx.font = `600 29px ${FONT_FAMILY}`;
-    ctx.fillText(cleanText(setup.kendraName || ''), leftSigCenter, sigBaseY + 6);
+    ctx.font = `600 33px ${FONT_FAMILY}`;
+    ctx.fillText(cleanText(setup.kendraName || ''), leftSigCenter, sigBaseY + 10);
     ctx.fillText(
       cleanText(setup.panchayatSamiti || setup.taluka || ''),
       rightSigCenter,
-      sigBaseY + 6
+      sigBaseY + 10
     );
   }
 
@@ -664,33 +651,28 @@ export async function generateKendraDiaryPdf({
   const monthName = MARATHI_MONTHS[monthIndex] || String(monthIndex + 1);
   const firstHalf = records.slice(0, 16);
   const secondHalf = records.slice(16);
-  const totalDays = records.length;
 
   const pageSpecs = [
     {
       sectionLabel: 'विभाग 1: नियोजित शाळा भेटी',
-      pageBadge: 'पृष्ठ 1 / 4 (दि. 1 ते 16)',
       mode: 'planned' as const,
       rows: firstHalf,
       showSignature: false,
     },
     {
       sectionLabel: 'विभाग 1: नियोजित शाळा भेटी',
-      pageBadge: `पृष्ठ 2 / 4 (दि. 17 ते ${totalDays})`,
       mode: 'planned' as const,
       rows: secondHalf,
       showSignature: true,
     },
     {
       sectionLabel: 'विभाग 2: प्रत्यक्ष शाळा भेटी',
-      pageBadge: 'पृष्ठ 3 / 4 (दि. 1 ते 16)',
       mode: 'actual' as const,
       rows: firstHalf,
       showSignature: false,
     },
     {
       sectionLabel: 'विभाग 2: प्रत्यक्ष शाळा भेटी',
-      pageBadge: `पृष्ठ 4 / 4 (दि. 17 ते ${totalDays})`,
       mode: 'actual' as const,
       rows: secondHalf,
       showSignature: true,
@@ -701,9 +683,9 @@ export async function generateKendraDiaryPdf({
   if (typeof document !== 'undefined' && document.fonts) {
     try {
       await Promise.all([
-        document.fonts.load(`500 39px ${FONT_FAMILY}`),
-        document.fonts.load(`700 39px ${FONT_FAMILY}`),
-        document.fonts.load(`800 50px ${FONT_FAMILY}`),
+        document.fonts.load(`500 45px ${FONT_FAMILY}`),
+        document.fonts.load(`700 45px ${FONT_FAMILY}`),
+        document.fonts.load(`800 56px ${FONT_FAMILY}`),
       ]);
       await document.fonts.ready;
     } catch {
@@ -727,7 +709,6 @@ export async function generateKendraDiaryPdf({
       monthName,
       year,
       sectionLabel: spec.sectionLabel,
-      pageBadge: spec.pageBadge,
       mode: spec.mode,
       rows: spec.rows,
       showSignature: spec.showSignature,

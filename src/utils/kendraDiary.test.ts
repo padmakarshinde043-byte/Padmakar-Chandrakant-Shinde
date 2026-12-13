@@ -4,6 +4,7 @@ import {
   buildAllDropdownSchools,
   buildDiaryCsvExport,
   buildInitialMonthDiary,
+  formatAdminBodyWithParent,
   parseBulkSchoolsText,
   redistributePlannedSchools,
   resetActualDayToPlanned,
@@ -145,3 +146,13 @@ test('buildAllDropdownSchools includes Kendra & BEO office options and buildDiar
   assert.ok(csv.includes('पंचायत समिती: माजलगाव'));
   assert.ok(csv.includes('नियोजित भेट,नियोजित कामाचे स्वरूप,प्रत्यक्ष भेट,प्रत्यक्ष कामाचे स्वरूप'));
 });
+
+test('formatAdminBodyWithParent suppresses duplicate taluka or district names cleanly', () => {
+  assert.equal(formatAdminBodyWithParent('पंचायत समिती माजलगाव', 'माजलगाव'), 'पंचायत समिती माजलगाव');
+  assert.equal(formatAdminBodyWithParent('माजलगाव', 'माजलगाव'), 'माजलगाव');
+  assert.equal(formatAdminBodyWithParent('जिल्हा परिषद बीड', 'बीड'), 'जिल्हा परिषद बीड');
+  assert.equal(formatAdminBodyWithParent('पंचायत समिती सावरगाव', 'माजलगाव'), 'पंचायत समिती सावरगाव (माजलगाव)');
+  assert.equal(formatAdminBodyWithParent('', 'बीड'), 'बीड');
+  assert.equal(formatAdminBodyWithParent('', ''), '-');
+});
+
