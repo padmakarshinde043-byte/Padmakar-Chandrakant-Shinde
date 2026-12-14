@@ -1695,6 +1695,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
   const [selectedLeaderIdForReorder, setSelectedLeaderIdForReorder] = useState<string | null>(null);
   const [draggedLeaderCatIndex, setDraggedLeaderCatIndex] = useState<number | null>(null);
   const [dragOverLeaderCatIndex, setDragOverLeaderCatIndex] = useState<number | null>(null);
+  const [dragOverLeaderRowIndex, setDragOverLeaderRowIndex] = useState<number | null>(null);
   const [hasPendingLeaderOrderChanges, setHasPendingLeaderOrderChanges] = useState<boolean>(false);
   const [isSavingLeaderOrder, setIsSavingLeaderOrder] = useState<boolean>(false);
   const [leaderOrderSaveStatus, setLeaderOrderSaveStatus] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -1750,6 +1751,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     setSelectedLeaderIdForReorder(movedLeader.id || movedLeader.name);
     setHasPendingLeaderOrderChanges(true);
     setLeaderOrderSaveStatus(null);
+  };
+
+  // Move leader directly into a target 4-member row (e.g. रांग १ = indices 0..3, रांग २ = 4..7, ...)
+  const handleMoveLeaderToRow = (fromCatIndex: number, targetRowIndex: number) => {
+    if (fromCatIndex < 0 || fromCatIndex >= categoryLeaders.length) return;
+    const currentRow = Math.floor(fromCatIndex / 4);
+    if (currentRow === targetRowIndex) return;
+    const targetCatIndex = Math.min(Math.max(0, targetRowIndex * 4), categoryLeaders.length - 1);
+    reorderCategoryLeadersAtIndices(fromCatIndex, targetCatIndex);
   };
 
   // Save current reordered leaders list explicitly to server/storage
@@ -4356,33 +4366,36 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                     </div>
                   ) : (
                     <>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                        {categoryLeaders.map((ldr, index) => {
-                          const isSelected = (ldr.id || ldr.name) === selectedLeaderIdForReorder;
-                          const isVacantSlot = isPlaceholderDistrictName(ldr.name);
-                          const isDraggingThis = draggedLeaderCatIndex === index;
-                          const isDropTarget = dragOverLeaderCatIndex === index && draggedLeaderCatIndex !== index;
+                      <div className="space-y-4">
+                        {Array.from({ length: Math.ceil(categoryLeaders.length / 4) }, (_, rowIdx) => {
+                          const rowStart = rowIdx * 4;
+                          const rowItems = categoryLeaders.slice(rowStart, rowStart + 4);
+                          const rowEnd = rowStart + rowItems.length;
+                          const totalRows = Math.ceil(categoryLeaders.length / 4);
+                          const rowTints = [
+                            'bg-amber-50/45 border-amber-200/90',
+                            'bg-sky-50/45 border-sky-200/90',
+                            'bg-emerald-50/45 border-emerald-200/90',
+                            'bg-violet-50/45 border-violet-200/90',
+                            'bg-stone-50/75 border-stone-200/90',
+                          ];
+                          const rowTint = rowTints[rowIdx % rowTints.length];
+                          const isRowDropTarget = dragOverLeaderRowIndex === rowIdx;
 
                           return (
                             <div
-                              key={ldr.id || `${ldr.name}-${index}`}
-                              draggable
-                              onDragStart={(e) => {
-                                e.dataTransfer.effectAllowed = 'move';
-                                e.dataTransfer.setData('text/plain', String(index));
-                                setDraggedLeaderCatIndex(index);
-                                setSelectedLeaderIdForReorder(ldr.id || ldr.name);
-                              }}
+                              key={`admin-leader-row-${rowIdx}`}
                               onDragOver={(e) => {
                                 e.preventDefault();
                                 e.dataTransfer.dropEffect = 'move';
-                                if (dragOverLeaderCatIndex !== index) {
-                                  setDragOverLeaderCatIndex(index);
+                                if (dragOverLeaderRowIndex !== rowIdx) {
+                                  setDragOverLeaderRowIndex(rowIdx);
                                 }
                               }}
-                              onDragEnter={(e) => {
-                                e.preventDefault();
-                                setDragOverLeaderCatIndex(index);
+                              onDragLeave={(e) => {
+                                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                                  setDragOverLeaderRowIndex((prev) => (prev === rowIdx ? null : prev));
+                                }
                               }}
                               onDrop={(e) => {
                                 e.preventDefault();
@@ -4393,146 +4406,229 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                                     : Number.isInteger(parsed)
                                       ? parsed
                                       : -1;
-                                if (fromIdx !== -1 && fromIdx !== index) {
-                                  reorderCategoryLeadersAtIndices(fromIdx, index);
+                                if (fromIdx !== -1 && Math.floor(fromIdx / 4) !== rowIdx) {
+                                  handleMoveLeaderToRow(fromIdx, rowIdx);
                                 }
                                 setDraggedLeaderCatIndex(null);
                                 setDragOverLeaderCatIndex(null);
+                                setDragOverLeaderRowIndex(null);
                               }}
-                              onDragEnd={() => {
-                                setDraggedLeaderCatIndex(null);
-                                setDragOverLeaderCatIndex(null);
-                              }}
-                              onClick={() => setSelectedLeaderIdForReorder(ldr.id || ldr.name)}
-                              className={`rounded-2xl p-3 border transition-all flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing select-none ${
-                                isDraggingThis
-                                  ? 'opacity-45 scale-[0.98] border-2 border-dashed border-[#df6b16] bg-amber-50'
-                                  : isDropTarget
-                                    ? 'bg-emerald-50 border-2 border-emerald-500 ring-2 ring-emerald-400/50 shadow-md scale-[1.01]'
-                                    : isSelected
-                                      ? 'bg-amber-50/90 border-2 border-[#df6b16] shadow-md ring-2 ring-[#df6b16]/20'
-                                      : isVacantSlot
-                                        ? 'bg-amber-50/35 border-amber-200/80 shadow-2xs hover:border-amber-400'
-                                        : 'bg-white border-slate-200 shadow-2xs hover:border-amber-300 hover:bg-slate-50/70'
+                              className={`rounded-3xl border p-3 sm:p-3.5 transition-colors ${
+                                isRowDropTarget
+                                  ? 'bg-emerald-50/90 border-2 border-emerald-500 ring-2 ring-emerald-300/60'
+                                  : rowTint
                               }`}
                             >
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                {/* Drag Handle */}
-                                <span
-                                  className="text-slate-400 hover:text-[#df6b16] shrink-0 cursor-grab active:cursor-grabbing"
-                                  title="माऊसने धरून क्रम बदला (Drag & Drop)"
-                                >
-                                  <GripVertical className="w-4 h-4" />
-                                </span>
-
-                                {/* Sequence Position Badge */}
-                                <span
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold font-mono shrink-0 ${
-                                    isSelected
-                                      ? 'bg-[#df6b16] text-white shadow-2xs'
-                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
-                                  }`}
-                                  title={`Position #${index + 1}`}
-                                >
-                                  {index + 1}
-                                </span>
-
-                                {/* Photo */}
-                                {ldr.photo ? (
-                                  <img
-                                    src={ldr.photo}
-                                    alt={ldr.name}
-                                    draggable={false}
-                                    className="w-11 h-11 rounded-full object-cover border-2 border-[#efb24b] shadow-2xs shrink-0"
-                                  />
-                                ) : (
-                                  <div className="w-11 h-11 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
-                                    <ImageIcon className="w-5 h-5" />
-                                  </div>
-                                )}
-
-                                {/* Details */}
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <h5 className={`font-bold text-xs sm:text-sm truncate ${
-                                      isVacantSlot
-                                        ? 'text-amber-800 italic'
-                                        : isSelected
-                                          ? 'text-[#193568]'
-                                          : 'text-slate-900'
-                                    }`}>
-                                      {isVacantSlot ? 'Vacant Post' : ldr.name}
-                                    </h5>
-                                    {isVacantSlot && (
-                                      <span className="bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
-                                        Vacant
-                                      </span>
-                                    )}
-                                    {isSelected && (
-                                      <span className="bg-[#df6b16] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
-                                        Selected
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span className="text-[11px] text-[#df6b16] font-semibold block truncate">
-                                    {ldr.role} {ldr.region ? `• ${ldr.region}` : ''}
+                              {/* 4-Post Row Header */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2.5 mb-2.5 border-b border-slate-900/[0.07]">
+                                <div className="flex items-center gap-2 text-xs font-bold text-[#193568]">
+                                  <span>रांग {rowIdx + 1}</span>
+                                  <span className="text-slate-400 font-normal">·</span>
+                                  <span className="text-slate-600 font-semibold tabular-nums">
+                                    क्र. {rowStart + 1} ते {rowEnd} (४ पदांचा गट)
                                   </span>
                                 </div>
+                                <span className="text-[11px] font-medium text-slate-500">
+                                  येथे कार्ड ओढून सोडा किंवा क्रमांक बदला
+                                </span>
                               </div>
 
-                              {/* Controls: Comfortable Large Side Arrows + Actions */}
-                              <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                                {/* Side Arrows for Direct Tap */}
-                                <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200">
-                                  <button
-                                    type="button"
-                                    disabled={index === 0}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleMoveLeaderUp(ldr.id || ldr.name);
-                                    }}
-                                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-white hover:bg-[#17366d] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs text-xs font-bold border border-slate-200 cursor-pointer"
-                                    title="Move Up"
-                                  >
-                                    <ChevronUp className="w-4 h-4" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={index === categoryLeaders.length - 1}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleMoveLeaderDown(ldr.id || ldr.name);
-                                    }}
-                                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-white hover:bg-[#df6b16] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs text-xs font-bold border border-slate-200 cursor-pointer"
-                                    title="Move Down"
-                                  >
-                                    <ChevronDown className="w-4 h-4" />
-                                  </button>
-                                </div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                {rowItems.map((ldr, offsetInRow) => {
+                                  const index = rowStart + offsetInRow;
+                                  const isSelected = (ldr.id || ldr.name) === selectedLeaderIdForReorder;
+                                  const isVacantSlot = isPlaceholderDistrictName(ldr.name);
+                                  const isDraggingThis = draggedLeaderCatIndex === index;
+                                  const isDropTarget = dragOverLeaderCatIndex === index && draggedLeaderCatIndex !== index;
 
-                                {/* Edit & Delete */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleEditLeader(ldr);
-                                  }}
-                                  className="p-2 hover:bg-amber-100 text-amber-700 rounded-lg transition-colors cursor-pointer"
-                                  title="Edit"
-                                >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDeleteLeader(ldr.id, ldr.name);
-                                  }}
-                                  className="p-2 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                                  title="Delete"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                  return (
+                                    <div
+                                      key={ldr.id || `${ldr.name}-${index}`}
+                                      draggable
+                                      onDragStart={(e) => {
+                                        e.dataTransfer.effectAllowed = 'move';
+                                        e.dataTransfer.setData('text/plain', String(index));
+                                        setDraggedLeaderCatIndex(index);
+                                        setSelectedLeaderIdForReorder(ldr.id || ldr.name);
+                                      }}
+                                      onDragOver={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        e.dataTransfer.dropEffect = 'move';
+                                        if (dragOverLeaderCatIndex !== index) {
+                                          setDragOverLeaderCatIndex(index);
+                                        }
+                                        if (dragOverLeaderRowIndex !== rowIdx) {
+                                          setDragOverLeaderRowIndex(rowIdx);
+                                        }
+                                      }}
+                                      onDragEnter={(e) => {
+                                        e.preventDefault();
+                                        setDragOverLeaderCatIndex(index);
+                                      }}
+                                      onDrop={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        const parsed = parseInt(e.dataTransfer.getData('text/plain'), 10);
+                                        const fromIdx =
+                                          draggedLeaderCatIndex !== null
+                                            ? draggedLeaderCatIndex
+                                            : Number.isInteger(parsed)
+                                              ? parsed
+                                              : -1;
+                                        if (fromIdx !== -1 && fromIdx !== index) {
+                                          reorderCategoryLeadersAtIndices(fromIdx, index);
+                                        }
+                                        setDraggedLeaderCatIndex(null);
+                                        setDragOverLeaderCatIndex(null);
+                                        setDragOverLeaderRowIndex(null);
+                                      }}
+                                      onDragEnd={() => {
+                                        setDraggedLeaderCatIndex(null);
+                                        setDragOverLeaderCatIndex(null);
+                                        setDragOverLeaderRowIndex(null);
+                                      }}
+                                      onClick={() => setSelectedLeaderIdForReorder(ldr.id || ldr.name)}
+                                      className={`rounded-2xl p-3 border transition-all flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none ${
+                                        isDraggingThis
+                                          ? 'opacity-45 scale-[0.98] border-2 border-dashed border-[#df6b16] bg-amber-50'
+                                          : isDropTarget
+                                            ? 'bg-emerald-50 border-2 border-emerald-500 ring-2 ring-emerald-400/50 shadow-md scale-[1.01]'
+                                            : isSelected
+                                              ? 'bg-amber-50/95 border-2 border-[#df6b16] shadow-md ring-2 ring-[#df6b16]/20'
+                                              : isVacantSlot
+                                                ? 'bg-amber-50/60 border-amber-200/80 shadow-2xs hover:border-amber-400'
+                                                : 'bg-white border-slate-200 shadow-2xs hover:border-amber-300'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                                        {/* Drag Handle */}
+                                        <span
+                                          className="text-slate-400 hover:text-[#df6b16] shrink-0 cursor-grab active:cursor-grabbing"
+                                          title="माऊसने धरून क्रम किंवा रांग बदला (Drag & Drop)"
+                                        >
+                                          <GripVertical className="w-4 h-4" />
+                                        </span>
+
+                                        {/* Sequence Position Badge */}
+                                        <span
+                                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold font-mono shrink-0 ${
+                                            isSelected
+                                              ? 'bg-[#df6b16] text-white shadow-2xs'
+                                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                          }`}
+                                          title={`Position #${index + 1}`}
+                                        >
+                                          {index + 1}
+                                        </span>
+
+                                        {/* Photo */}
+                                        {ldr.photo ? (
+                                          <img
+                                            src={ldr.photo}
+                                            alt={ldr.name}
+                                            draggable={false}
+                                            className="w-10 h-10 rounded-full object-cover border-2 border-[#efb24b] shadow-2xs shrink-0"
+                                          />
+                                        ) : (
+                                          <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                                            <ImageIcon className="w-4 h-4" />
+                                          </div>
+                                        )}
+
+                                        {/* Details */}
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex items-center gap-1.5">
+                                            <h5 className={`font-bold text-xs sm:text-sm truncate ${
+                                              isVacantSlot
+                                                ? 'text-amber-800 italic'
+                                                : isSelected
+                                                  ? 'text-[#193568]'
+                                                  : 'text-slate-900'
+                                            }`}>
+                                              {isVacantSlot ? 'Vacant Post' : ldr.name}
+                                            </h5>
+                                          </div>
+                                          <span className="text-[11px] text-[#df6b16] font-semibold block truncate">
+                                            {ldr.role} {ldr.region ? `• ${ldr.region}` : ''}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {/* Controls: Direct Row Switcher + Arrows + Actions */}
+                                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                        {totalRows > 1 && (
+                                          <select
+                                            aria-label="रांग निवडा"
+                                            title="कोणत्या ४-पदांच्या रांगेत ठेवायचे ते निवडा"
+                                            value={rowIdx}
+                                            onChange={(e) => {
+                                              e.stopPropagation();
+                                              handleMoveLeaderToRow(index, Number(e.target.value));
+                                            }}
+                                            className="h-8 px-1.5 bg-slate-50 hover:bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-[#193568] focus:outline-none focus:border-[#df6b16] cursor-pointer"
+                                          >
+                                            {Array.from({ length: totalRows }, (_, optRowIdx) => (
+                                              <option key={optRowIdx} value={optRowIdx}>
+                                                रांग {optRowIdx + 1}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        )}
+
+                                        <div className="flex items-center gap-0.5 bg-slate-100/90 p-0.5 rounded-xl border border-slate-200">
+                                          <button
+                                            type="button"
+                                            disabled={index === 0}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleMoveLeaderUp(ldr.id || ldr.name);
+                                            }}
+                                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-white hover:bg-[#17366d] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs border border-slate-200 cursor-pointer"
+                                            title="Move Up"
+                                          >
+                                            <ChevronUp className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={index === categoryLeaders.length - 1}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleMoveLeaderDown(ldr.id || ldr.name);
+                                            }}
+                                            className="w-7 h-7 flex items-center justify-center rounded-lg bg-white hover:bg-[#df6b16] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs border border-slate-200 cursor-pointer"
+                                            title="Move Down"
+                                          >
+                                            <ChevronDown className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleEditLeader(ldr);
+                                          }}
+                                          className="p-1.5 hover:bg-amber-100 text-amber-700 rounded-lg transition-colors cursor-pointer"
+                                          title="Edit"
+                                        >
+                                          <Edit3 className="w-4 h-4" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleDeleteLeader(ldr.id, ldr.name);
+                                          }}
+                                          className="p-1.5 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                                          title="Delete"
+                                        >
+                                          <Trash2 className="w-4 h-4" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             </div>
                           );
