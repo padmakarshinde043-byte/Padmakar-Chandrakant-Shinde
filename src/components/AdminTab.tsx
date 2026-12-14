@@ -6,7 +6,8 @@ import {
   UserPlus, Shield, MessageSquare, Mail, PhoneCall, RefreshCw,
   Cloud, AlertCircle, RotateCcw, Calendar,
   ArrowUp, ArrowDown, ChevronUp, ChevronDown, Menu, Play, Video,
-  Send, Inbox, Reply, Smartphone, Globe, Paperclip, Database, Wrench, Link2, Copy, Star, Printer, BellRing
+  Send, Inbox, Reply, Smartphone, Globe, Paperclip, Database, Wrench, Link2, Copy, Star, Printer, BellRing,
+  GripVertical, Save
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { AdminRatingPanel } from './AdminRatingPanel';
@@ -1690,8 +1691,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     );
   });
 
-  // Selected leader ID for prominent reordering
+  // Selected leader ID & Drag-and-Drop state for reordering (राज्य, महिला, विभागीय कार्यकारिणी)
   const [selectedLeaderIdForReorder, setSelectedLeaderIdForReorder] = useState<string | null>(null);
+  const [draggedLeaderCatIndex, setDraggedLeaderCatIndex] = useState<number | null>(null);
+  const [dragOverLeaderCatIndex, setDragOverLeaderCatIndex] = useState<number | null>(null);
+  const [hasPendingLeaderOrderChanges, setHasPendingLeaderOrderChanges] = useState<boolean>(false);
+  const [isSavingLeaderOrder, setIsSavingLeaderOrder] = useState<boolean>(false);
+  const [leaderOrderSaveStatus, setLeaderOrderSaveStatus] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Auto-select first leader when category changes or when current selection is lost
   useEffect(() => {
@@ -1714,54 +1720,83 @@ export const AdminTab: React.FC<AdminTabProps> = ({
     }
   }, [districtLeaderMode, allDistrictModeLeaders.length]);
 
-  // Safe category-specific Move Up
-  const handleMoveLeaderUp = async (leaderId?: string) => {
+  // Reorder current category leaders from `fromCatIndex` to `toCatIndex` cleanly (local preview until Save)
+  const reorderCategoryLeadersAtIndices = (fromCatIndex: number, toCatIndex: number) => {
+    if (
+      fromCatIndex === toCatIndex ||
+      fromCatIndex < 0 ||
+      toCatIndex < 0 ||
+      fromCatIndex >= categoryLeaders.length ||
+      toCatIndex >= categoryLeaders.length
+    ) {
+      return;
+    }
+
+    const catPositions = categoryLeaders
+      .map((item) => dynamicLeaders.indexOf(item))
+      .filter((pos) => pos !== -1);
+    if (catPositions.length !== categoryLeaders.length) return;
+
+    const reorderedCat = [...categoryLeaders];
+    const [movedLeader] = reorderedCat.splice(fromCatIndex, 1);
+    reorderedCat.splice(toCatIndex, 0, movedLeader);
+
+    const newLeaders = [...dynamicLeaders];
+    catPositions.forEach((origPos, idx) => {
+      newLeaders[origPos] = reorderedCat[idx];
+    });
+
+    setDynamicLeaders(newLeaders);
+    setSelectedLeaderIdForReorder(movedLeader.id || movedLeader.name);
+    setHasPendingLeaderOrderChanges(true);
+    setLeaderOrderSaveStatus(null);
+  };
+
+  // Save current reordered leaders list explicitly to server/storage
+  const handleSaveLeaderOrder = async () => {
+    if (isSavingLeaderOrder) return;
+    setIsSavingLeaderOrder(true);
+    setLeaderOrderSaveStatus(null);
+    try {
+      const ok = await saveLeadersToStorage(dynamicLeaders);
+      if (ok) {
+        setHasPendingLeaderOrderChanges(false);
+        setLeaderOrderSaveStatus({
+          text: `✓ ${activeLeaderSectionLabel} मधील नवीन क्रम यशस्वीरित्या Save केला गेला!`,
+          type: 'success',
+        });
+        setTimeout(() => setLeaderOrderSaveStatus(null), 5000);
+      } else {
+        setLeaderOrderSaveStatus({
+          text: 'क्रम सेव्ह करताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setIsSavingLeaderOrder(false);
+    }
+  };
+
+  // Safe category-specific Move Up (instant UI update + explicit Save)
+  const handleMoveLeaderUp = (leaderId?: string) => {
     const targetId = leaderId || selectedLeaderIdForReorder;
     if (!targetId) return;
 
     const catIndex = categoryLeaders.findIndex((l) => (l.id || l.name) === targetId);
     if (catIndex <= 0) return; // Already at top of category
 
-    const currentLeader = categoryLeaders[catIndex];
-    const leaderAbove = categoryLeaders[catIndex - 1];
-
-    // Swap positions inside dynamicLeaders
-    const newLeaders = [...dynamicLeaders];
-    const posCurrent = newLeaders.findIndex((l) => (l.id || l.name) === (currentLeader.id || currentLeader.name));
-    const posAbove = newLeaders.findIndex((l) => (l.id || l.name) === (leaderAbove.id || leaderAbove.name));
-
-    if (posCurrent !== -1 && posAbove !== -1) {
-      const temp = newLeaders[posCurrent];
-      newLeaders[posCurrent] = newLeaders[posAbove];
-      newLeaders[posAbove] = temp;
-      setSelectedLeaderIdForReorder(targetId);
-      await saveLeadersToStorage(newLeaders);
-    }
+    reorderCategoryLeadersAtIndices(catIndex, catIndex - 1);
   };
 
-  // Safe category-specific Move Down
-  const handleMoveLeaderDown = async (leaderId?: string) => {
+  // Safe category-specific Move Down (instant UI update + explicit Save)
+  const handleMoveLeaderDown = (leaderId?: string) => {
     const targetId = leaderId || selectedLeaderIdForReorder;
     if (!targetId) return;
 
     const catIndex = categoryLeaders.findIndex((l) => (l.id || l.name) === targetId);
     if (catIndex === -1 || catIndex >= categoryLeaders.length - 1) return; // Already at bottom of category
 
-    const currentLeader = categoryLeaders[catIndex];
-    const leaderBelow = categoryLeaders[catIndex + 1];
-
-    // Swap positions inside dynamicLeaders
-    const newLeaders = [...dynamicLeaders];
-    const posCurrent = newLeaders.findIndex((l) => (l.id || l.name) === (currentLeader.id || currentLeader.name));
-    const posBelow = newLeaders.findIndex((l) => (l.id || l.name) === (leaderBelow.id || leaderBelow.name));
-
-    if (posCurrent !== -1 && posBelow !== -1) {
-      const temp = newLeaders[posCurrent];
-      newLeaders[posCurrent] = newLeaders[posBelow];
-      newLeaders[posBelow] = temp;
-      setSelectedLeaderIdForReorder(targetId);
-      await saveLeadersToStorage(newLeaders);
-    }
+    reorderCategoryLeadersAtIndices(catIndex, catIndex + 1);
   };
 
   const selectedLeaderIndex = categoryLeaders.findIndex((l) => (l.id || l.name) === selectedLeaderIdForReorder);
@@ -4212,14 +4247,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 )}
 
                 {/* Reordering Control Toolbar & Selection Panel */}
-                <div className="bg-gradient-to-r from-amber-50/90 via-orange-50/80 to-amber-50/90 border-2 border-amber-300 rounded-2xl p-4 shadow-xs">
-                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                <div className="bg-gradient-to-r from-amber-50/90 via-orange-50/80 to-amber-50/90 border-2 border-amber-300 rounded-2xl p-4 shadow-xs space-y-3">
+                  <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#df6b16] animate-pulse shrink-0"></span>
                         <h4 className="font-bold text-sm text-[#193568]">
-                          Reorder Leaders
+                          Reorder Leaders — Drag & Drop किंवा बटणाने क्रम बदला
                         </h4>
+                        {hasPendingLeaderOrderChanges && (
+                          <span className="text-[11px] font-bold bg-amber-200/80 text-amber-950 px-2.5 py-0.5 rounded-full border border-amber-400">
+                            बदल सेव्ह करणे बाकी आहे
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-700 mt-1">
                         {selectedLeader ? (
@@ -4231,19 +4271,19 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                           </span>
                         ) : (
                           <span className="text-slate-500">
-                            Select a leader below to move them up or down.
+                            माऊसने कार्ड धरून (Drag & Drop) किंवा वर/खाली बटण दाबून क्रम बदला.
                           </span>
                         )}
                       </p>
                     </div>
 
-                    {/* Prominent Large Arrow Buttons on the side */}
-                    <div className="flex items-center gap-2.5 w-full md:w-auto shrink-0">
+                    {/* Prominent Arrow Buttons + Explicit Save Button */}
+                    <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
                       <button
                         type="button"
                         disabled={!selectedLeader || selectedLeaderIndex <= 0}
                         onClick={() => handleMoveLeaderUp()}
-                        className="flex-1 md:flex-none px-5 py-3 bg-[#17366d] hover:bg-[#12284c] text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm disabled:opacity-35 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer border border-[#17366d]"
+                        className="flex-1 sm:flex-none px-4 py-2.5 bg-[#17366d] hover:bg-[#12284c] text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm disabled:opacity-35 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border border-[#17366d]"
                         title="Move selected leader up"
                       >
                         <ArrowUp className="w-4 h-4 text-[#efb24b]" />
@@ -4253,24 +4293,60 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                         type="button"
                         disabled={!selectedLeader || selectedLeaderIndex === -1 || selectedLeaderIndex >= categoryLeaders.length - 1}
                         onClick={() => handleMoveLeaderDown()}
-                        className="flex-1 md:flex-none px-5 py-3 bg-[#df6b16] hover:bg-[#b8540c] text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm disabled:opacity-35 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer border border-[#df6b16]"
+                        className="flex-1 sm:flex-none px-4 py-2.5 bg-[#df6b16] hover:bg-[#b8540c] text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm disabled:opacity-35 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer border border-[#df6b16]"
                         title="Move selected leader down"
                       >
                         <ArrowDown className="w-4 h-4 text-white" />
                         <span>Move Down</span>
                       </button>
+                      <button
+                        type="button"
+                        disabled={isSavingLeaderOrder || categoryLeaders.length === 0}
+                        onClick={handleSaveLeaderOrder}
+                        className={`flex-1 sm:flex-none px-5 py-2.5 font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                          hasPendingLeaderOrderChanges
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 ring-2 ring-emerald-400/70 animate-pulse'
+                            : 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-800'
+                        } disabled:opacity-50`}
+                        title="बदललेला क्रम सेव्ह करा"
+                      >
+                        {isSavingLeaderOrder ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Save className="w-4 h-4" />
+                            <span>Save (क्रम सेव्ह करा)</span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
+
+                  {leaderOrderSaveStatus && (
+                    <div
+                      className={`p-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 ${
+                        leaderOrderSaveStatus.type === 'success'
+                          ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                          : 'bg-rose-100 text-rose-900 border border-rose-300'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{leaderOrderSaveStatus.text}</span>
+                    </div>
+                  )}
                 </div>
 
-                {/* Already Added Leaders List with Clear Click-to-Select & Row Arrows */}
+                {/* Already Added Leaders List with Mouse Drag-and-Drop, Click-to-Select & Row Arrows */}
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 mb-3">
                     <h4 className="font-bold text-xs text-slate-700 uppercase tracking-wider">
                       Current Leaders ({activeLeaderSectionLabel}) — {categoryLeaders.length}
                     </h4>
-                    <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
-                      Click a row to select or use the arrow buttons
+                    <span className="text-[11px] text-slate-600 font-semibold">
+                      माऊसने कार्ड धरून (Drag & Drop) हवा तसा क्रम लावा आणि <strong>Save</strong> बटण दाबा
                     </span>
                   </div>
 
@@ -4279,135 +4355,229 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                       No leaders added in this category yet. Use the form below to add one.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {categoryLeaders.map((ldr, index) => {
-                        const isSelected = (ldr.id || ldr.name) === selectedLeaderIdForReorder;
-                        const isVacantSlot = isPlaceholderDistrictName(ldr.name);
-                        return (
-                          <div
-                            key={ldr.id || ldr.name}
-                            onClick={() => setSelectedLeaderIdForReorder(ldr.id || ldr.name)}
-                            className={`rounded-2xl p-3 border transition-all flex items-center justify-between gap-3 cursor-pointer ${
-                              isSelected
-                                ? 'bg-amber-50/90 border-2 border-[#df6b16] shadow-md ring-2 ring-[#df6b16]/20'
-                                : isVacantSlot
-                                  ? 'bg-amber-50/35 border-amber-200/80 shadow-2xs hover:border-amber-400'
-                                  : 'bg-white border-slate-200 shadow-2xs hover:border-amber-300 hover:bg-slate-50/70'
-                            }`}
-                          >
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              {/* Sequence Position Badge */}
-                              <span
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold font-mono shrink-0 ${
-                                  isSelected
-                                    ? 'bg-[#df6b16] text-white shadow-2xs'
-                                    : 'bg-slate-100 text-slate-700 border border-slate-200'
-                                }`}
-                                title={`Position #${index + 1}`}
-                              >
-                                {index + 1}
-                              </span>
+                    <>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {categoryLeaders.map((ldr, index) => {
+                          const isSelected = (ldr.id || ldr.name) === selectedLeaderIdForReorder;
+                          const isVacantSlot = isPlaceholderDistrictName(ldr.name);
+                          const isDraggingThis = draggedLeaderCatIndex === index;
+                          const isDropTarget = dragOverLeaderCatIndex === index && draggedLeaderCatIndex !== index;
 
-                              {/* Photo */}
-                              {ldr.photo ? (
-                                <img
-                                  src={ldr.photo}
-                                  alt={ldr.name}
-                                  className="w-11 h-11 rounded-full object-cover border-2 border-[#efb24b] shadow-2xs shrink-0"
-                                />
-                              ) : (
-                                <div className="w-11 h-11 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
-                                  <ImageIcon className="w-5 h-5" />
-                                </div>
-                              )}
-
-                              {/* Details */}
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <h5 className={`font-bold text-xs sm:text-sm truncate ${
-                                    isVacantSlot
-                                      ? 'text-amber-800 italic'
-                                      : isSelected
-                                        ? 'text-[#193568]'
-                                        : 'text-slate-900'
-                                  }`}>
-                                    {isVacantSlot ? 'Vacant Post' : ldr.name}
-                                  </h5>
-                                  {isVacantSlot && (
-                                    <span className="bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
-                                      Vacant
-                                    </span>
-                                  )}
-                                  {isSelected && (
-                                    <span className="bg-[#df6b16] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
-                                      Selected
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-[11px] text-[#df6b16] font-semibold block truncate">
-                                  {ldr.role} {ldr.region ? `• ${ldr.region}` : ''}
+                          return (
+                            <div
+                              key={ldr.id || `${ldr.name}-${index}`}
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', String(index));
+                                setDraggedLeaderCatIndex(index);
+                                setSelectedLeaderIdForReorder(ldr.id || ldr.name);
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                if (dragOverLeaderCatIndex !== index) {
+                                  setDragOverLeaderCatIndex(index);
+                                }
+                              }}
+                              onDragEnter={(e) => {
+                                e.preventDefault();
+                                setDragOverLeaderCatIndex(index);
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const parsed = parseInt(e.dataTransfer.getData('text/plain'), 10);
+                                const fromIdx =
+                                  draggedLeaderCatIndex !== null
+                                    ? draggedLeaderCatIndex
+                                    : Number.isInteger(parsed)
+                                      ? parsed
+                                      : -1;
+                                if (fromIdx !== -1 && fromIdx !== index) {
+                                  reorderCategoryLeadersAtIndices(fromIdx, index);
+                                }
+                                setDraggedLeaderCatIndex(null);
+                                setDragOverLeaderCatIndex(null);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedLeaderCatIndex(null);
+                                setDragOverLeaderCatIndex(null);
+                              }}
+                              onClick={() => setSelectedLeaderIdForReorder(ldr.id || ldr.name)}
+                              className={`rounded-2xl p-3 border transition-all flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing select-none ${
+                                isDraggingThis
+                                  ? 'opacity-45 scale-[0.98] border-2 border-dashed border-[#df6b16] bg-amber-50'
+                                  : isDropTarget
+                                    ? 'bg-emerald-50 border-2 border-emerald-500 ring-2 ring-emerald-400/50 shadow-md scale-[1.01]'
+                                    : isSelected
+                                      ? 'bg-amber-50/90 border-2 border-[#df6b16] shadow-md ring-2 ring-[#df6b16]/20'
+                                      : isVacantSlot
+                                        ? 'bg-amber-50/35 border-amber-200/80 shadow-2xs hover:border-amber-400'
+                                        : 'bg-white border-slate-200 shadow-2xs hover:border-amber-300 hover:bg-slate-50/70'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                {/* Drag Handle */}
+                                <span
+                                  className="text-slate-400 hover:text-[#df6b16] shrink-0 cursor-grab active:cursor-grabbing"
+                                  title="माऊसने धरून क्रम बदला (Drag & Drop)"
+                                >
+                                  <GripVertical className="w-4 h-4" />
                                 </span>
-                              </div>
-                            </div>
 
-                            {/* Controls: Comfortable Large Side Arrows + Actions */}
-                            <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                              {/* Side Arrows for Direct Tap */}
-                              <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200">
+                                {/* Sequence Position Badge */}
+                                <span
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold font-mono shrink-0 ${
+                                    isSelected
+                                      ? 'bg-[#df6b16] text-white shadow-2xs'
+                                      : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  }`}
+                                  title={`Position #${index + 1}`}
+                                >
+                                  {index + 1}
+                                </span>
+
+                                {/* Photo */}
+                                {ldr.photo ? (
+                                  <img
+                                    src={ldr.photo}
+                                    alt={ldr.name}
+                                    draggable={false}
+                                    className="w-11 h-11 rounded-full object-cover border-2 border-[#efb24b] shadow-2xs shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-11 h-11 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center text-slate-400 shrink-0">
+                                    <ImageIcon className="w-5 h-5" />
+                                  </div>
+                                )}
+
+                                {/* Details */}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <h5 className={`font-bold text-xs sm:text-sm truncate ${
+                                      isVacantSlot
+                                        ? 'text-amber-800 italic'
+                                        : isSelected
+                                          ? 'text-[#193568]'
+                                          : 'text-slate-900'
+                                    }`}>
+                                      {isVacantSlot ? 'Vacant Post' : ldr.name}
+                                    </h5>
+                                    {isVacantSlot && (
+                                      <span className="bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
+                                        Vacant
+                                      </span>
+                                    )}
+                                    {isSelected && (
+                                      <span className="bg-[#df6b16] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
+                                        Selected
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[11px] text-[#df6b16] font-semibold block truncate">
+                                    {ldr.role} {ldr.region ? `• ${ldr.region}` : ''}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Controls: Comfortable Large Side Arrows + Actions */}
+                              <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                {/* Side Arrows for Direct Tap */}
+                                <div className="flex items-center gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200">
+                                  <button
+                                    type="button"
+                                    disabled={index === 0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleMoveLeaderUp(ldr.id || ldr.name);
+                                    }}
+                                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-white hover:bg-[#17366d] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs text-xs font-bold border border-slate-200 cursor-pointer"
+                                    title="Move Up"
+                                  >
+                                    <ChevronUp className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={index === categoryLeaders.length - 1}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleMoveLeaderDown(ldr.id || ldr.name);
+                                    }}
+                                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-white hover:bg-[#df6b16] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs text-xs font-bold border border-slate-200 cursor-pointer"
+                                    title="Move Down"
+                                  >
+                                    <ChevronDown className="w-4 h-4" />
+                                  </button>
+                                </div>
+
+                                {/* Edit & Delete */}
                                 <button
                                   type="button"
-                                  disabled={index === 0}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleMoveLeaderUp(ldr.id || ldr.name);
+                                    handleEditLeader(ldr);
                                   }}
-                                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-white hover:bg-[#17366d] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs text-xs font-bold border border-slate-200 cursor-pointer"
-                                  title="Move Up"
+                                  className="p-2 hover:bg-amber-100 text-amber-700 rounded-lg transition-colors cursor-pointer"
+                                  title="Edit"
                                 >
-                                  <ChevronUp className="w-4 h-4" />
+                                  <Edit3 className="w-4 h-4" />
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={index === categoryLeaders.length - 1}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleMoveLeaderDown(ldr.id || ldr.name);
+                                    handleDeleteLeader(ldr.id, ldr.name);
                                   }}
-                                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-white hover:bg-[#df6b16] hover:text-white text-slate-700 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-slate-700 transition-colors shadow-2xs text-xs font-bold border border-slate-200 cursor-pointer"
-                                  title="Move Down"
+                                  className="p-2 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                                  title="Delete"
                                 >
-                                  <ChevronDown className="w-4 h-4" />
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
-
-                              {/* Edit & Delete */}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleEditLeader(ldr);
-                                }}
-                                className="p-2 hover:bg-amber-100 text-amber-700 rounded-lg transition-colors cursor-pointer"
-                                title="Edit"
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteLeader(ldr.id, ldr.name);
-                                }}
-                                className="p-2 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                                title="Delete"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Explicit Bottom Save Bar for Order Changes */}
+                      <div className="mt-4 bg-emerald-50/80 border-2 border-emerald-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs sm:text-sm font-semibold text-emerald-950">
+                          {hasPendingLeaderOrderChanges ? (
+                            <span>
+                              ⚠️ बदललेला क्रम कायम करण्यासाठी उजवीकडील <strong>Save</strong> बटणावर क्लिक करा.
+                            </span>
+                          ) : leaderOrderSaveStatus?.type === 'success' ? (
+                            <span className="text-emerald-800 font-bold">{leaderOrderSaveStatus.text}</span>
+                          ) : (
+                            <span>
+                              {activeLeaderSectionLabel} मधील क्रम बदलल्यावर येथे <strong>Save</strong> करा.
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSavingLeaderOrder}
+                          onClick={handleSaveLeaderOrder}
+                          className={`px-6 py-2.5 font-extrabold text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
+                            hasPendingLeaderOrderChanges
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-400'
+                              : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                          } disabled:opacity-50`}
+                        >
+                          {isSavingLeaderOrder ? (
+                            <>
+                              <RefreshCw className="w-4 h-4 animate-spin" />
+                              <span>Saving...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-4 h-4" />
+                              <span>Save (क्रम सेव्ह करा)</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </>
                   )}
                 </div>
 
