@@ -421,6 +421,33 @@ export function isMargdarshakLeader(leader?: Leader | null): boolean {
   return !isLegalAdvisorLeader(leader) && isValidLeaderRecord(leader);
 }
 
+export interface OrgStatusStatewideCounts {
+  stateLeaderCount: number;
+  womenLeaderCount: number;
+  divLeaderCount: number;
+}
+
+export function computeOrgStatusLeadershipCounts(leaders: Leader[]): OrgStatusStatewideCounts {
+  const list = Array.isArray(leaders) ? leaders : [];
+  let stateLeaderCount = 0;
+  let womenLeaderCount = 0;
+  let divLeaderCount = 0;
+
+  for (const l of list) {
+    if (!isValidLeaderRecord(l)) continue;
+    const cat = (l.category || '').trim();
+    if (cat === 'महिला आघाडी राज्य कार्यकारिणी') {
+      womenLeaderCount++;
+    } else if (cat === 'विभागीय समन्वयक' || cat === 'विभागीय कार्यकारिणी' || cat === 'division') {
+      divLeaderCount++;
+    } else if (cat === 'राज्य कार्यकारिणी' || cat === 'state' || !cat) {
+      stateLeaderCount++;
+    }
+  }
+
+  return { stateLeaderCount, womenLeaderCount, divLeaderCount };
+}
+
 import liveLeadersSnapshot from './live_leaders_snapshot.json';
 
 export const DEFAULT_AUTHORITATIVE_LEADERS: Leader[] =

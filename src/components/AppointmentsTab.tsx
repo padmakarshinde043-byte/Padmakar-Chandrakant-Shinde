@@ -25,7 +25,8 @@ import {
 import {
   fetchOfficials, saveOfficialToRtdb, deleteOfficialFromRtdb,
   fetchDistrictPasswords, updateDistrictPasswordInRtdb, fetchAppointedPosts,
-  fetchPresidentPasswordFromFirebase, updatePresidentPasswordInFirebase
+  fetchPresidentPasswordFromFirebase, updatePresidentPasswordInFirebase,
+  fetchDynamicLeaders
 } from '../services/rkFirebaseService';
 import {
   generateSingleLetterPdf,
@@ -45,7 +46,15 @@ import {
   exportOrganizationStatusExcel
 } from '../utils/excelExporter';
 import { toEnglishDigits, formatDateWithEnglishDigits } from '../utils/formatters';
-import { ORG_DETAILS, MembershipApplication, OFFICIAL_CADRES, normalizeOfficialCadre } from '../data/mahasanghData';
+import {
+  ORG_DETAILS,
+  MembershipApplication,
+  OFFICIAL_CADRES,
+  normalizeOfficialCadre,
+  Leader,
+  DEFAULT_AUTHORITATIVE_LEADERS,
+  computeOrgStatusLeadershipCounts,
+} from '../data/mahasanghData';
 import { fetchApprovedMembersCached } from '../firebase';
 import {
   CACHE_KEY_POSTS,
@@ -264,6 +273,16 @@ export const AppointmentsTab: React.FC = () => {
   // Status Matrix & Registered Members Modal states (Points 8, 9, 10)
   const [showStatusMatrixModal, setShowStatusMatrixModal] = useState<boolean>(false);
   const [registeredApplications, setRegisteredApplications] = useState<MembershipApplication[]>([]);
+  const [leaders, setLeaders] = useState<Leader[]>(() => {
+    try {
+      const stored = localStorage.getItem('mahasangh_dynamic_leadership_v1');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_AUTHORITATIVE_LEADERS;
+  });
 
   // Add / Edit Member Modal
   const [isMemberModalOpen, setIsMemberModalOpen] = useState<boolean>(false);
@@ -411,7 +430,7 @@ export const AppointmentsTab: React.FC = () => {
     }
   }, [activeSubTab]);
 
-  // Lazy-load approved registered members ONLY when President Letters / Status Matrix is opened
+  // Lazy-load approved registered members & fresh leadership lists when President Letters / Status Matrix is opened
   useEffect(() => {
     if ((activeSubTab === 'letters' || showStatusMatrixModal) && registeredApplications.length === 0) {
       fetchApprovedMembersCached(false)
@@ -422,9 +441,18 @@ export const AppointmentsTab: React.FC = () => {
         })
         .catch(() => {});
     }
+    if (showStatusMatrixModal) {
+      fetchDynamicLeaders(true)
+        .then((leadersData) => {
+          if (Array.isArray(leadersData) && leadersData.length > 0) {
+            setLeaders(leadersData);
+          }
+        })
+        .catch(() => {});
+    }
   }, [activeSubTab, showStatusMatrixModal, registeredApplications.length]);
 
-  // Keep registeredApplications synchronized immediately when Admin Panel edits any member
+  // Keep registeredApplications & leaders synchronized immediately when Admin Panel edits any record
   useEffect(() => {
     const handleAppsUpdated = () => {
       fetchApprovedMembersCached(true)
@@ -435,21 +463,43 @@ export const AppointmentsTab: React.FC = () => {
         })
         .catch(() => {});
     };
+    const handleLeadershipUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (Array.isArray(detail) && detail.length > 0) {
+        setLeaders(detail);
+      } else {
+        fetchDynamicLeaders(true)
+          .then((leadersData) => {
+            if (Array.isArray(leadersData) && leadersData.length > 0) {
+              setLeaders(leadersData);
+            }
+          })
+          .catch(() => {});
+      }
+    };
     window.addEventListener('mahasangh_apps_updated', handleAppsUpdated);
-    return () => window.removeEventListener('mahasangh_apps_updated', handleAppsUpdated);
+    window.addEventListener('mahasangh_leadership_updated', handleLeadershipUpdated);
+    return () => {
+      window.removeEventListener('mahasangh_apps_updated', handleAppsUpdated);
+      window.removeEventListener('mahasangh_leadership_updated', handleLeadershipUpdated);
+    };
   }, []);
 
   const loadData = async (force: boolean) => {
     setIsRefreshing(true);
     try {
       // 1. Primary public directory data (RTDB cached; unblocks UI immediately)
-      const [officialsData, postsData] = await Promise.all([
+      const [officialsData, postsData, leadersData] = await Promise.all([
         fetchOfficials(force),
         fetchAppointedPosts(force),
+        fetchDynamicLeaders(force).catch(() => null),
       ]);
       setOfficials(officialsData);
       if (postsData && postsData.length > 0) {
         setPostsList(postsData);
+      }
+      if (Array.isArray(leadersData) && leadersData.length > 0) {
+        setLeaders(leadersData);
       }
       setIsLoading(false);
       setLastRefreshedAt(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
@@ -1321,6 +1371,7 @@ export const AppointmentsTab: React.FC = () => {
   const ensureFreshSqlData = async (): Promise<{
     freshOfficials: OfficialMember[];
     freshApps: MembershipApplication[];
+    freshLeaders: Leader[];
   }> => {
     try {
       const sqlActive = await isSqlBackendActive();
@@ -1367,7 +1418,7 @@ export const AppointmentsTab: React.FC = () => {
         return Array.isArray(fallback) ? fallback : null;
       };
 
-      const [officialsRes, freshAppsResult] = await Promise.all([
+      const [officialsRes, freshAppsResult, freshLeadersResult] = await Promise.all([
         sqlActive
           ? fetch(`/api/db/rk/officials?_t=${Date.now()}`, {
               cache: 'no-store',
@@ -1377,6 +1428,7 @@ export const AppointmentsTab: React.FC = () => {
               .catch(() => null)
           : Promise.resolve(null),
         fetchFreshApprovedApps(),
+        fetchDynamicLeaders(true).catch(() => null),
       ]);
 
       let updatedOfficials = officials;
@@ -1407,14 +1459,20 @@ export const AppointmentsTab: React.FC = () => {
         setRegisteredApplications(updatedApps);
       }
 
-      return { freshOfficials: updatedOfficials, freshApps: updatedApps };
+      let updatedLeaders = leaders;
+      if (Array.isArray(freshLeadersResult) && freshLeadersResult.length > 0) {
+        updatedLeaders = freshLeadersResult;
+        setLeaders(updatedLeaders);
+      }
+
+      return { freshOfficials: updatedOfficials, freshApps: updatedApps, freshLeaders: updatedLeaders };
     } catch (err) {
       console.warn('Error fetching fresh SQL data before export:', err);
-      return { freshOfficials: officials, freshApps: registeredApplications };
+      return { freshOfficials: officials, freshApps: registeredApplications, freshLeaders: leaders };
     }
   };
 
-  // 36 Districts Organizational Status Matrix Computation
+  // 34 Districts Organizational Status Matrix Computation
   const computeMatrixForData = (officialsList: OfficialMember[], appsList: MembershipApplication[]) => {
     return MAHARASHTRA_36_DISTRICTS.map((dist) => {
       const distOfficials = officialsList.filter((o) => {
@@ -1422,8 +1480,6 @@ export const AppointmentsTab: React.FC = () => {
         return matchesDistrictName(o.district, dist);
       });
 
-      let stateRep = 0;
-      let divRep = 0;
       let distOfficial = 0;
       let talukaOfficial = 0;
 
@@ -1431,13 +1487,9 @@ export const AppointmentsTab: React.FC = () => {
         const p = (o.appointedPost || '').trim();
         const matchedPost = postsList.find((item) => item.name.trim() === p);
         const postLvl = getPostLevel(p, matchedPost?.level, matchedPost?.isTaluka);
-        if (postLvl === 'state') {
-          stateRep++;
-        } else if (postLvl === 'division') {
-          divRep++;
-        } else if (postLvl === 'taluka') {
+        if (postLvl === 'taluka') {
           talukaOfficial++;
-        } else {
+        } else if (postLvl !== 'state' && postLvl !== 'division') {
           // District president (जिल्हाध्यक्ष), District Secretary, District Women Wing, and other district posts
           distOfficial++;
         }
@@ -1461,14 +1513,13 @@ export const AppointmentsTab: React.FC = () => {
       });
 
       const membersTotal = extOfficerCount + headmasterCount;
-      const officialsTotal = stateRep + divRep + distOfficial + talukaOfficial;
+      // जिल्हावार आडवी बेरीज करताना फक्त जिल्हा व तालुका पदाधिकारी घ्यावेत (राज्य/महिला/विभागीय घेऊ नयेत)
+      const officialsTotal = distOfficial + talukaOfficial;
       // अंतिम बेरीज ही सदस्य संख्ये एवढीच असावी (पदाधिकारी आधीच सदस्य असल्याने दुबार बेरीज नको)
       const rowTotal = membersTotal;
 
       return {
         district: dist,
-        stateRep,
-        divRep,
         distOfficial,
         talukaOfficial,
         officialsTotal,
@@ -1480,36 +1531,53 @@ export const AppointmentsTab: React.FC = () => {
     });
   };
 
+  const leadershipMatrixCounts = useMemo(() => {
+    return computeOrgStatusLeadershipCounts(leaders);
+  }, [leaders]);
+
   const districtMatrixStats = useMemo(() => {
     return computeMatrixForData(officials, registeredApplications);
-  }, [officials, registeredApplications]);
+  }, [officials, registeredApplications, postsList]);
 
   const matrixTotals = useMemo(() => {
-    return districtMatrixStats.reduce(
+    const distSums = districtMatrixStats.reduce(
       (acc, curr) => ({
-        stateRep: acc.stateRep + curr.stateRep,
-        divRep: acc.divRep + curr.divRep,
         distOfficial: acc.distOfficial + curr.distOfficial,
         talukaOfficial: acc.talukaOfficial + curr.talukaOfficial,
-        officialsTotal: acc.officialsTotal + curr.officialsTotal,
+        districtOfficialsTotal: acc.districtOfficialsTotal + curr.officialsTotal,
         extOfficerCount: acc.extOfficerCount + curr.extOfficerCount,
         headmasterCount: acc.headmasterCount + curr.headmasterCount,
         membersTotal: acc.membersTotal + curr.membersTotal,
         grandTotal: acc.grandTotal + curr.rowTotal
       }),
       {
-        stateRep: 0,
-        divRep: 0,
         distOfficial: 0,
         talukaOfficial: 0,
-        officialsTotal: 0,
+        districtOfficialsTotal: 0,
         extOfficerCount: 0,
         headmasterCount: 0,
         membersTotal: 0,
         grandTotal: 0
       }
     );
-  }, [districtMatrixStats]);
+
+    const { stateLeaderCount, womenLeaderCount, divLeaderCount } = leadershipMatrixCounts;
+
+    return {
+      stateLeaderCount,
+      womenLeaderCount,
+      divLeaderCount,
+      distOfficial: distSums.distOfficial,
+      talukaOfficial: distSums.talukaOfficial,
+      // सर्वात खालच्या मुख्य बेरजेत राज्य नेतृत्व + महिला राज्य कार्यकारिणी + विभागीय प्रतिनिधी + जिल्हा + तालुका पदाधिकारी समाविष्ट
+      officialsTotal:
+        stateLeaderCount + womenLeaderCount + divLeaderCount + distSums.districtOfficialsTotal,
+      extOfficerCount: distSums.extOfficerCount,
+      headmasterCount: distSums.headmasterCount,
+      membersTotal: distSums.membersTotal,
+      grandTotal: distSums.grandTotal
+    };
+  }, [districtMatrixStats, leadershipMatrixCounts]);
 
   // Excel Export 1: District Executive List (Pulls fresh SQL data)
   const handleDownloadDistrictExecutiveExcel = async () => {
@@ -1598,9 +1666,10 @@ export const AppointmentsTab: React.FC = () => {
   // Excel Export 3: Organization Status Matrix (Pulls fresh SQL data)
   const handleDownloadStatusMatrixExcel = async () => {
     try {
-      const { freshOfficials, freshApps } = await ensureFreshSqlData();
+      const { freshOfficials, freshApps, freshLeaders } = await ensureFreshSqlData();
       const freshStats = computeMatrixForData(freshOfficials, freshApps);
-      exportOrganizationStatusExcel(freshStats);
+      const freshLeadershipCounts = computeOrgStatusLeadershipCounts(freshLeaders);
+      exportOrganizationStatusExcel(freshStats, freshLeadershipCounts);
       showToast('संघटकीय सद्यस्थिती अहवाल एक्सेल फाइल यशस्वीपणे डाऊनलोड झाली!', 'success');
     } catch (err: any) {
       showToast('एक्सेल फाइल त्रुटी: ' + err.message, 'error');
@@ -1614,11 +1683,16 @@ export const AppointmentsTab: React.FC = () => {
     setActivePdfKey('status');
     setPdfProgressStatus('३४ जिल्ह्यांचा संघटना सद्यस्थिती तक्ता लोड होत आहे...');
     try {
-      const { freshOfficials, freshApps } = await ensureFreshSqlData();
+      const { freshOfficials, freshApps, freshLeaders } = await ensureFreshSqlData();
       const freshStats = computeMatrixForData(freshOfficials, freshApps);
-      const result = await generateOrganizationStatusOfficePdf(freshStats, (status) => {
-        setPdfProgressStatus(status);
-      });
+      const freshLeadershipCounts = computeOrgStatusLeadershipCounts(freshLeaders);
+      const result = await generateOrganizationStatusOfficePdf(
+        freshStats,
+        (status) => {
+          setPdfProgressStatus(status);
+        },
+        freshLeadershipCounts
+      );
       if (result) {
         showToast(
           `संघटना सद्यस्थिती (३४ जिल्हे) PDF डाऊनलोड झाली! (${toEnglishDigits(result.pageCount)} पाने · ${toEnglishDigits(result.sizeKb)} KB)`,
@@ -3626,7 +3700,7 @@ export const AppointmentsTab: React.FC = () => {
             role="dialog"
             aria-modal="true"
           >
-            <div className="bg-white rounded-xl border border-slate-300 shadow-2xl max-w-4xl w-full text-sm relative max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="bg-white rounded-xl border border-slate-300 shadow-2xl max-w-5xl w-full text-sm relative max-h-[92dvh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="bg-[#193568] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-[#efb24b] shrink-0">
               <div>
@@ -3637,7 +3711,7 @@ export const AppointmentsTab: React.FC = () => {
                   संघटना सद्यस्थिती अहवाल (३४ जिल्हे)
                 </h3>
                 <p className="text-slate-200 text-xs sm:text-sm mt-0.5">
-                  सर्व ३४ जिल्ह्यांतील राज्य, विभागीय, जिल्हा, तालुका पदाधिकारी व नोंदणीकृत सभासदांची आकडेवारी
+                  राज्य नेतृत्व, महिला राज्य कार्यकारिणी, विभागीय प्रतिनिधी आणि सर्व ३४ जिल्ह्यांतील पदाधिकारी व सभासद आकडेवारी
                 </p>
               </div>
 
@@ -3669,7 +3743,8 @@ export const AppointmentsTab: React.FC = () => {
                   <tr>
                     <th className="py-2.5 px-2 text-center border-r border-slate-200 w-10">अनु.</th>
                     <th className="py-2.5 px-3 border-r border-slate-200">जिल्ह्याचे नाव</th>
-                    <th className="py-2.5 px-2 text-center border-r border-slate-200">राज्य प्रतिनिधी</th>
+                    <th className="py-2.5 px-2 text-center border-r border-slate-200">राज्य नेतृत्व</th>
+                    <th className="py-2.5 px-2 text-center border-r border-slate-200">महिला राज्य कार्यकारिणी</th>
                     <th className="py-2.5 px-2 text-center border-r border-slate-200">विभागीय प्रतिनिधी</th>
                     <th className="py-2.5 px-2 text-center border-r border-slate-200">जिल्हा पदाधिकारी</th>
                     <th className="py-2.5 px-2 text-center border-r border-slate-200">तालुका पदाधिकारी</th>
@@ -3689,12 +3764,28 @@ export const AppointmentsTab: React.FC = () => {
                       <td className="py-2 px-3 font-semibold text-[#193568] border-r border-slate-200">
                         {st.district}
                       </td>
-                      <td className="py-2 px-2 text-center font-medium text-slate-700 font-mono tabular-nums border-r border-slate-200">
-                        {toEnglishDigits(st.stateRep)}
-                      </td>
-                      <td className="py-2 px-2 text-center font-medium text-slate-700 font-mono tabular-nums border-r border-slate-200">
-                        {toEnglishDigits(st.divRep)}
-                      </td>
+                      {idx === 0 && (
+                        <>
+                          <td
+                            rowSpan={districtMatrixStats.length}
+                            className="py-2 px-2 text-center align-middle font-bold text-base text-[#193568] bg-slate-50/70 font-mono tabular-nums border-r border-slate-200"
+                          >
+                            {toEnglishDigits(leadershipMatrixCounts.stateLeaderCount)}
+                          </td>
+                          <td
+                            rowSpan={districtMatrixStats.length}
+                            className="py-2 px-2 text-center align-middle font-bold text-base text-[#193568] bg-slate-50/70 font-mono tabular-nums border-r border-slate-200"
+                          >
+                            {toEnglishDigits(leadershipMatrixCounts.womenLeaderCount)}
+                          </td>
+                          <td
+                            rowSpan={districtMatrixStats.length}
+                            className="py-2 px-2 text-center align-middle font-bold text-base text-[#193568] bg-slate-50/70 font-mono tabular-nums border-r border-slate-200"
+                          >
+                            {toEnglishDigits(leadershipMatrixCounts.divLeaderCount)}
+                          </td>
+                        </>
+                      )}
                       <td className="py-2 px-2 text-center font-medium text-slate-700 font-mono tabular-nums border-r border-slate-200">
                         {toEnglishDigits(st.distOfficial)}
                       </td>
@@ -3725,10 +3816,13 @@ export const AppointmentsTab: React.FC = () => {
                       सर्व बेरीज (Grand Total)
                     </td>
                     <td className="py-3 px-2 text-center border-r border-slate-700 text-xs font-mono tabular-nums text-slate-100">
-                      {toEnglishDigits(matrixTotals.stateRep)}
+                      {toEnglishDigits(matrixTotals.stateLeaderCount)}
                     </td>
                     <td className="py-3 px-2 text-center border-r border-slate-700 text-xs font-mono tabular-nums text-slate-100">
-                      {toEnglishDigits(matrixTotals.divRep)}
+                      {toEnglishDigits(matrixTotals.womenLeaderCount)}
+                    </td>
+                    <td className="py-3 px-2 text-center border-r border-slate-700 text-xs font-mono tabular-nums text-slate-100">
+                      {toEnglishDigits(matrixTotals.divLeaderCount)}
                     </td>
                     <td className="py-3 px-2 text-center border-r border-slate-700 text-xs font-mono tabular-nums text-slate-100">
                       {toEnglishDigits(matrixTotals.distOfficial)}

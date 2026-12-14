@@ -621,22 +621,29 @@ export function exportStatewideRegistryExcel(officials: OfficialMember[]) {
 
 /**
  * 6. 34 Districts Organizational Status Matrix Excel Export (A4 Landscape, Centered Numbers, Left Names)
- * - Row horizontal sum in 2 distinct parts:
- *     Part A: राज्य प्रतिनिधी + विभागीय प्रतिनिधी + जिल्हा पदाधिकारी + तालुका पदाधिकारी = एकूण पदाधिकारी
+ * - 12 columns:
+ *     Cols 2, 3, 4 (राज्य नेतृत्व, महिला राज्य कार्यकारिणी, विभागीय प्रतिनिधी): Vertically merged across all 34 districts
+ *     Per-district एकूण पदाधिकारी = जिल्हा पदाधिकारी + तालुका पदाधिकारी ONLY
  *     Part B: शिक्षण विस्तार अधिकारी + केंद्रप्रमुख = एकूण सदस्य
- *     Grand Total: सदस्य संख्येएवढीच एकूण बेरीज
- * - Column vertical sums for ALL columns at the bottom (उभी बेरीज)
- * - Numbers centered horizontally & vertically; District names left-aligned
+ *     Grand Total (Bottom): राज्य नेतृत्व + महिला राज्य कार्यकारिणी + विभागीय प्रतिनिधी + जिल्हा + तालुका = एकूण पदाधिकारी
  * - Compact A4 landscape layout with wrapped headers
  */
-export function exportOrganizationStatusExcel(stats: Array<any>) {
+export function exportOrganizationStatusExcel(
+  stats: Array<any>,
+  statewideCounts?: {
+    stateLeaderCount?: number;
+    womenLeaderCount?: number;
+    divLeaderCount?: number;
+  }
+) {
   const titleRow = ['महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ - संघटना सद्यस्थिती अहवाल (३४ जिल्हे)'];
   const subtitleRow = [`दिनांक: ${new Date().toLocaleDateString('en-IN')} | अधिकृत संघटनात्मक आकडेवारी (A4 लँडस्केप मांडणी)`];
   const blankRow: string[] = [];
   const headerRow = [
     'अ.क्र.',
     'जिल्ह्याचे नाव',
-    'राज्य प्रतिनिधी',
+    'राज्य नेतृत्व',
+    'महिला राज्य कार्यकारिणी',
     'विभागीय प्रतिनिधी',
     'जिल्हा पदाधिकारी',
     'तालुका पदाधिकारी',
@@ -654,23 +661,32 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
     headerRow
   ];
 
-  let tStateRep = 0;
-  let tDivRep = 0;
+  const tStateLead =
+    statewideCounts && statewideCounts.stateLeaderCount !== undefined
+      ? Number(statewideCounts.stateLeaderCount || 0)
+      : stats.reduce((acc, st) => acc + Number(st.stateRep || 0), 0);
+  const tWomenLead =
+    statewideCounts && statewideCounts.womenLeaderCount !== undefined
+      ? Number(statewideCounts.womenLeaderCount || 0)
+      : stats.reduce((acc, st) => acc + Number(st.womenRep || 0), 0);
+  const tDivLead =
+    statewideCounts && statewideCounts.divLeaderCount !== undefined
+      ? Number(statewideCounts.divLeaderCount || 0)
+      : stats.reduce((acc, st) => acc + Number(st.divRep || 0), 0);
+
   let tDistOff = 0;
   let tTalukaOff = 0;
-  let tOffTot = 0;
+  let tDistrictOffTot = 0;
   let tExt = 0;
   let tHm = 0;
   let tMemTot = 0;
   let tGrandTot = 0;
 
   stats.forEach((st, idx) => {
-    // 1. Part A (पदाधिकारी बेरीज): राज्य + विभागीय + जिल्हा + तालुका पदाधिकारी एकत्र
-    const stateRep = Number(st.stateRep || 0);
-    const divRep = Number(st.divRep || 0);
+    // 1. Part A (जिल्हावार आडवी बेरीज): फक्त जिल्हा + तालुका पदाधिकारी
     const distOff = Number(st.distOfficial || 0);
     const talukaOff = Number(st.talukaOfficial || 0);
-    const offTot = st.officialsTotal ?? (stateRep + divRep + distOff + talukaOff);
+    const offTot = distOff + talukaOff;
 
     // 2. Part B (सदस्य बेरीज): शिक्षण विस्तार अधिकारी + केंद्रप्रमुख
     const ext = Number(st.extOfficerCount || 0);
@@ -681,11 +697,9 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
     const rowTot = st.rowTotal !== undefined ? Number(st.rowTotal) : memTot;
 
     // उभी बेरीज Accumulators
-    tStateRep += stateRep;
-    tDivRep += divRep;
     tDistOff += distOff;
     tTalukaOff += talukaOff;
-    tOffTot += offTot;
+    tDistrictOffTot += offTot;
     tExt += ext;
     tHm += hm;
     tMemTot += memTot;
@@ -694,8 +708,9 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
     data.push([
       idx + 1,
       st.district,
-      stateRep,
-      divRep,
+      idx === 0 ? tStateLead : '',
+      idx === 0 ? tWomenLead : '',
+      idx === 0 ? tDivLead : '',
       distOff,
       talukaOff,
       offTot,
@@ -706,15 +721,18 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
     ]);
   });
 
-  // Vertical Grand Total Row (सर्व रकान्यांची उभी बेरीज)
+  const tAllOfficialsTot = tStateLead + tWomenLead + tDivLead + tDistrictOffTot;
+
+  // Vertical Grand Total Row (सर्व रकान्यांची मुख्य बेरीज)
   const totalRow = [
     '',
     'सर्व बेरीज (Grand Total)',
-    tStateRep,
-    tDivRep,
+    tStateLead,
+    tWomenLead,
+    tDivLead,
     tDistOff,
     tTalukaOff,
-    tOffTot,
+    tAllOfficialsTot,
     tExt,
     tHm,
     tMemTot,
@@ -724,19 +742,20 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
 
   const ws = XLSX.utils.aoa_to_sheet(data);
 
-  // Compact professional column widths tailored for A4 Landscape printing (11 columns)
+  // Compact professional column widths tailored for A4 Landscape printing (12 columns)
   ws['!cols'] = [
-    { wch: 7 },   // 0: अ.क्र.
-    { wch: 19 },  // 1: जिल्ह्याचे नाव
-    { wch: 13 },  // 2: राज्य प्रतिनिधी
-    { wch: 13 },  // 3: विभागीय प्रतिनिधी
-    { wch: 14 },  // 4: जिल्हा पदाधिकारी
-    { wch: 14 },  // 5: तालुका पदाधिकारी
-    { wch: 14 },  // 6: एकूण पदाधिकारी (Part A)
-    { wch: 17 },  // 7: शिक्षण विस्तार अधिकारी
-    { wch: 13 },  // 8: केंद्रप्रमुख
-    { wch: 14 },  // 9: एकूण सदस्य (Part B)
-    { wch: 14 }   // 10: एकूण बेरीज (Grand Total)
+    { wch: 6.5 }, // 0: अ.क्र.
+    { wch: 18 },  // 1: जिल्ह्याचे नाव
+    { wch: 12 },  // 2: राज्य नेतृत्व
+    { wch: 14 },  // 3: महिला राज्य कार्यकारिणी
+    { wch: 13 },  // 4: विभागीय प्रतिनिधी
+    { wch: 13 },  // 5: जिल्हा पदाधिकारी
+    { wch: 13 },  // 6: तालुका पदाधिकारी
+    { wch: 13 },  // 7: एकूण पदाधिकारी (Part A)
+    { wch: 16 },  // 8: शिक्षण विस्तार अधिकारी
+    { wch: 12 },  // 9: केंद्रप्रमुख
+    { wch: 13 },  // 10: एकूण सदस्य (Part B)
+    { wch: 13 }   // 11: एकूण बेरीज (Grand Total)
   ];
 
   // Row heights
@@ -744,17 +763,25 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
     { hpt: 28 }, // Row 0: Title
     { hpt: 18 }, // Row 1: Subtitle
     { hpt: 8 },  // Row 2: Blank spacer
-    { hpt: 38 }, // Row 3: Header with wrapText
+    { hpt: 40 }, // Row 3: Header with wrapText
   ];
   for (let i = 0; i < stats.length; i++) {
     ws['!rows'].push({ hpt: 22 }); // Data rows
   }
   ws['!rows'].push({ hpt: 26 }); // Grand Total row
 
-  // Merges: Title banner across 11 cols, Subtitle across 11 cols, Total label across Col 0 & 1
+  const startRow = 4;
+  // Merges: Title banner across 12 cols, Subtitle across 12 cols, Vertical merges for Cols 2/3/4, Total label across Col 0 & 1
   ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 10 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 10 } },
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 11 } },
+    ...(stats.length > 1
+      ? [
+          { s: { r: startRow, c: 2 }, e: { r: startRow + stats.length - 1, c: 2 } },
+          { s: { r: startRow, c: 3 }, e: { r: startRow + stats.length - 1, c: 3 } },
+          { s: { r: startRow, c: 4 }, e: { r: startRow + stats.length - 1, c: 4 } },
+        ]
+      : []),
     { s: { r: data.length - 1, c: 0 }, e: { r: data.length - 1, c: 1 } }
   ];
 
@@ -763,7 +790,7 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
   ws['!margins'] = { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 };
 
   // Styling Title Row (0)
-  for (let c = 0; c <= 10; c++) {
+  for (let c = 0; c <= 11; c++) {
     const ref = XLSX.utils.encode_cell({ r: 0, c });
     if (!ws[ref]) ws[ref] = { t: 's', v: '' };
     ws[ref].s = {
@@ -774,7 +801,7 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
   }
 
   // Styling Subtitle Row (1)
-  for (let c = 0; c <= 10; c++) {
+  for (let c = 0; c <= 11; c++) {
     const ref = XLSX.utils.encode_cell({ r: 1, c });
     if (!ws[ref]) ws[ref] = { t: 's', v: '' };
     ws[ref].s = {
@@ -785,13 +812,13 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
   }
 
   // Styling Column Headers (Row 3, index 3)
-  for (let c = 0; c <= 10; c++) {
+  for (let c = 0; c <= 11; c++) {
     const ref = XLSX.utils.encode_cell({ r: 3, c });
     if (ws[ref]) {
       let bg = '193568'; // Institutional Navy
-      if (c === 6) bg = '1E40AF'; // एकूण पदाधिकारी (distinct blue)
-      else if (c === 9) bg = 'C2410C'; // एकूण सदस्य (distinct amber/orange)
-      else if (c === 10) bg = '7C2D12'; // एकूण बेरीज (deep rust)
+      if (c === 7) bg = '1E40AF'; // एकूण पदाधिकारी (distinct blue)
+      else if (c === 10) bg = 'C2410C'; // एकूण सदस्य (distinct amber/orange)
+      else if (c === 11) bg = '7C2D12'; // एकूण बेरीज (deep rust)
 
       ws[ref].s = {
         font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
@@ -803,15 +830,14 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
   }
 
   // Styling Data Rows (Rows 4 to 4 + stats.length - 1)
-  const startRow = 4;
   for (let i = 0; i < stats.length; i++) {
     const r = startRow + i;
     const isZebra = i % 2 === 1;
     const defaultBg = isZebra ? 'F8FAFC' : 'FFFFFF';
 
-    for (let c = 0; c <= 10; c++) {
+    for (let c = 0; c <= 11; c++) {
       const ref = XLSX.utils.encode_cell({ r, c });
-      if (!ws[ref]) continue;
+      if (!ws[ref]) ws[ref] = { t: 's', v: '' };
 
       const isNameCol = c === 1;
       let cellBg = defaultBg;
@@ -820,15 +846,19 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
       if (c === 1) {
         // नावे लेफ्ट ओरिएंटेशन (Left-aligned district name)
         cellFont = { name: 'Calibri', sz: 10, color: { rgb: '0F172A' }, bold: true };
-      } else if (c === 6) {
+      } else if (c === 2 || c === 3 || c === 4) {
+        // Vertically merged statewide / divisional summary columns
+        cellBg = 'F8FAFC';
+        cellFont = { name: 'Calibri', sz: 11.5, color: { rgb: '193568' }, bold: true };
+      } else if (c === 7) {
         // एकूण पदाधिकारी (Part A summary highlight)
         cellBg = isZebra ? 'E0E7FF' : 'EFF6FF';
         cellFont = { name: 'Calibri', sz: 10, color: { rgb: '1E40AF' }, bold: true };
-      } else if (c === 9) {
+      } else if (c === 10) {
         // एकूण सदस्य (Part B summary highlight)
         cellBg = isZebra ? 'FFEDD5' : 'FFF7ED';
         cellFont = { name: 'Calibri', sz: 10, color: { rgb: 'C2410C' }, bold: true };
-      } else if (c === 10) {
+      } else if (c === 11) {
         // एकूण बेरीज (Grand Total highlight)
         cellBg = isZebra ? 'FEF08A' : 'FEF9C3';
         cellFont = { name: 'Calibri', sz: 10.5, color: { rgb: '0F172A' }, bold: true };
@@ -848,7 +878,7 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
 
   // Styling Bottom Grand Total Row (सर्व रकान्यांची उभी बेरीज)
   const lastR = startRow + stats.length;
-  for (let c = 0; c <= 10; c++) {
+  for (let c = 0; c <= 11; c++) {
     const ref = XLSX.utils.encode_cell({ r: lastR, c });
     if (!ws[ref]) continue;
 
@@ -856,15 +886,15 @@ export function exportOrganizationStatusExcel(stats: Array<any>) {
     let fontColor = 'FFFFFF';
     let fontSize = 10;
 
-    if (c === 6) {
+    if (c === 7) {
       cellBg = '1E3A8A';
       fontColor = '93C5FD';
       fontSize = 11;
-    } else if (c === 9) {
+    } else if (c === 10) {
       cellBg = '7C2D12';
       fontColor = 'FDBA74';
       fontSize = 11;
-    } else if (c === 10) {
+    } else if (c === 11) {
       cellBg = '0F172A';
       fontColor = 'FEF08A';
       fontSize = 11.5;

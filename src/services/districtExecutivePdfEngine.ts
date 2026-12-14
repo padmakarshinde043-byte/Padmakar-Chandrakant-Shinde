@@ -332,6 +332,7 @@ export interface OfficeHybridTablePdfOptions {
   cellPadYMm?: number;
   minRowHeightMm?: number;
   minHeaderHeightMm?: number;
+  verticalMergedColumns?: Record<number, string>;
   onProgress?: (status: string) => void;
 }
 
@@ -351,6 +352,7 @@ async function buildOfficeHybridJsPdfDocument(params: {
   letterheadDrawWidthMm: number;
   letterheadHeightMm: number;
   profile: AdaptivePdfQualityProfile;
+  verticalMergedColumns?: Record<number, string>;
   onPageProgress?: (pageIdx: number, totalPages: number) => void;
 }) {
   const {
@@ -369,6 +371,7 @@ async function buildOfficeHybridJsPdfDocument(params: {
     letterheadDrawWidthMm,
     letterheadHeightMm,
     profile,
+    verticalMergedColumns,
     onPageProgress,
   } = params;
 
@@ -654,6 +657,11 @@ async function buildOfficeHybridJsPdfDocument(params: {
 
             let cellLeftMm = 0;
             columns.forEach((col, colIdx) => {
+              if (!rowLayout.isSummary && verticalMergedColumns && colIdx in verticalMergedColumns) {
+                cellLeftMm += col.widthMm;
+                return;
+              }
+
               const weight = rowLayout.isSummary || col.boldBody ? '700' : '500';
               ctx.font = `${weight} ${bodyFontPx}px ${DISTRICT_PDF_FONT_FAMILY}`;
               ctx.fillStyle = '#0f172a';
@@ -680,6 +688,42 @@ async function buildOfficeHybridJsPdfDocument(params: {
 
             rowTopMm += rowLayout.heightMm;
           });
+
+          // Render vertically merged columns across all data rows on this page
+          if (verticalMergedColumns) {
+            const dataRowsOnly = pageRows.filter((r) => !r.isSummary);
+            if (dataRowsOnly.length > 0) {
+              const mergeTopPx = geometry.headerHeightMm * s;
+              const mergeHeightPx = dataRowsOnly.reduce((sum, r) => sum + r.heightMm, 0) * s;
+              const mergedFontPx = ptToPx(Math.min(11.5, geometry.bodyFontPt + 1.2));
+              ctx.font = `700 ${mergedFontPx}px ${DISTRICT_PDF_FONT_FAMILY}`;
+              const mMetrics = getFontVerticalMetricsPx(ctx, mergedFontPx);
+              const mergedBaselineY = computeVerticalCenteredBaselines({
+                cellTop: mergeTopPx,
+                cellHeight: mergeHeightPx,
+                lineCount: 1,
+                lineHeight: bLinePx,
+                ascent: mMetrics.ascent,
+                descent: mMetrics.descent,
+              })[0];
+
+              let colOffsetMm = 0;
+              columns.forEach((col, colIdx) => {
+                if (colIdx in verticalMergedColumns) {
+                  ctx.fillStyle = '#f8fafc';
+                  ctx.fillRect(colOffsetMm * s, mergeTopPx, col.widthMm * s, mergeHeightPx);
+                  ctx.fillStyle = '#0f172a';
+                  ctx.textAlign = 'center';
+                  ctx.fillText(
+                    verticalMergedColumns[colIdx],
+                    (colOffsetMm + col.widthMm / 2) * s,
+                    mergedBaselineY
+                  );
+                }
+                colOffsetMm += col.widthMm;
+              });
+            }
+          }
         }
       );
 
@@ -725,10 +769,21 @@ async function buildOfficeHybridJsPdfDocument(params: {
       let hy = tableStartY + geometry.headerHeightMm;
       for (let r = 0; r < pageRows.length - 1; r++) {
         hy += pageRows[r].heightMm;
+        const curIsSummary = Boolean(pageRows[r]?.isSummary);
         const nextIsSummary = Boolean(pageRows[r + 1]?.isSummary);
         pdf.setDrawColor(nextIsSummary ? 15 : 203, nextIsSummary ? 23 : 213, nextIsSummary ? 42 : 225);
         pdf.setLineWidth(nextIsSummary ? 0.36 : 0.2);
-        pdf.line(PAGE_MARGIN_X_MM, hy, PAGE_MARGIN_X_MM + contentWidthMm, hy);
+        if (nextIsSummary || curIsSummary || !verticalMergedColumns) {
+          pdf.line(PAGE_MARGIN_X_MM, hy, PAGE_MARGIN_X_MM + contentWidthMm, hy);
+        } else {
+          let segX = PAGE_MARGIN_X_MM;
+          columns.forEach((col, colIdx) => {
+            if (!(colIdx in verticalMergedColumns)) {
+              pdf.line(segX, hy, segX + col.widthMm, hy);
+            }
+            segX += col.widthMm;
+          });
+        }
       }
 
       pdf.setDrawColor(15, 23, 42);
@@ -923,6 +978,7 @@ export async function generateOfficeHybridTablePdf(
     cellPadYMm = 2.1,
     minRowHeightMm = 8.8,
     minHeaderHeightMm = 9.8,
+    verticalMergedColumns,
     onProgress,
   } = options;
 
@@ -1034,6 +1090,7 @@ export async function generateOfficeHybridTablePdf(
       letterheadDrawWidthMm,
       letterheadHeightMm,
       profile,
+      verticalMergedColumns,
       onPageProgress: (pageIdx, totalPages) => {
         if (!onProgress) return;
         if (stepIdx === 0) {
@@ -1123,10 +1180,18 @@ export async function generateDistrictExecutiveOfficePdf(
  */
 export async function generateOrganizationStatusOfficePdf(
   stats: Array<any>,
-  onProgress?: (status: string) => void
+  onProgress?: (status: string) => void,
+  statewideCounts?: {
+    stateLeaderCount?: number;
+    womenLeaderCount?: number;
+    divLeaderCount?: number;
+  }
 ): Promise<OfficeHybridPdfResult | null> {
   if (!stats || stats.length === 0) return null;
-  const { rows, totalOfficials, totalMembers } = buildOrganizationStatusPdfRows(stats);
+  const { rows, totalOfficials, totalMembers, mergedColValues } = buildOrganizationStatusPdfRows(
+    stats,
+    statewideCounts
+  );
 
   return generateOfficeHybridTablePdf({
     orientation: 'landscape',
@@ -1146,6 +1211,7 @@ export async function generateOrganizationStatusOfficePdf(
     cellPadYMm: 1.8,
     minRowHeightMm: 7.8,
     minHeaderHeightMm: 10.2,
+    verticalMergedColumns: mergedColValues,
     onProgress,
   });
 }

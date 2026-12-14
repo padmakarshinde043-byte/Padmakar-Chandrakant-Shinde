@@ -47,7 +47,7 @@ test('All 6 office PDF column sets sum cleanly to A4 content width and enforce V
   }
 
   // Organization Status Matrix uses A4 Landscape (277 mm)
-  assert.equal(ORGANIZATION_STATUS_PDF_COLUMNS.length, 11);
+  assert.equal(ORGANIZATION_STATUS_PDF_COLUMNS.length, 12);
   const landscapeSum = ORGANIZATION_STATUS_PDF_COLUMNS.reduce((acc, c) => acc + c.widthMm, 0);
   assert.equal(landscapeSum, LANDSCAPE_CONTENT_WIDTH_MM);
   for (const c of ORGANIZATION_STATUS_PDF_COLUMNS) {
@@ -107,36 +107,54 @@ test('buildDistrictExecutivePdfRows produces 1:1 parity with Excel including wor
   ]);
 });
 
-test('buildOrganizationStatusPdfRows computes accurate district rows and summary totals row', () => {
-  const { rows, totalOfficials, totalMembers } = buildOrganizationStatusPdfRows([
+test('buildOrganizationStatusPdfRows computes accurate district rows, merged statewide counts, and summary totals row', () => {
+  const { rows, totalOfficials, totalMembers, mergedColValues } = buildOrganizationStatusPdfRows(
+    [
+      {
+        district: 'नाशिक',
+        distOfficial: 5,
+        talukaOfficial: 4,
+        extOfficerCount: 10,
+        headmasterCount: 30,
+      },
+      {
+        district: 'पुणे',
+        distOfficial: 4,
+        talukaOfficial: 3,
+        extOfficerCount: 5,
+        headmasterCount: 15,
+      },
+    ],
     {
-      district: 'नाशिक',
-      stateRep: 1,
-      divRep: 2,
-      distOfficial: 5,
-      talukaOfficial: 4,
-      extOfficerCount: 10,
-      headmasterCount: 30,
-    },
-    {
-      district: 'पुणे',
-      stateRep: 0,
-      divRep: 1,
-      distOfficial: 4,
-      talukaOfficial: 3,
-      extOfficerCount: 5,
-      headmasterCount: 15,
-    },
-  ]);
+      stateLeaderCount: 6,
+      womenLeaderCount: 4,
+      divLeaderCount: 3,
+    }
+  );
 
   assert.equal(rows.length, 3); // 2 districts + 1 summary row
-  assert.equal(totalOfficials, 20);
+  // District horizontal officialsTotal excludes statewide/divisional counts
+  assert.equal(rows[0].cells[2], '6');
+  assert.equal(rows[0].cells[3], '4');
+  assert.equal(rows[0].cells[4], '3');
+  assert.equal(rows[0].cells[7], '9'); // 5 + 4
+  assert.equal(rows[1].cells[2], '');
+  assert.equal(rows[1].cells[3], '');
+  assert.equal(rows[1].cells[4], '');
+  assert.equal(rows[1].cells[7], '7'); // 4 + 3
+
+  // Grand total officials includes state (6) + women (4) + div (3) + dist (9) + taluka (7) = 29
+  assert.equal(totalOfficials, 29);
   assert.equal(totalMembers, 60);
+  assert.deepEqual(mergedColValues, { 2: '6', 3: '4', 4: '3' });
   assert.equal(rows[2].isSummary, true);
   assert.equal(rows[2].cells[1], 'एकूण बेरीज (राज्य)');
-  assert.equal(rows[2].cells[6], '20');
-  assert.equal(rows[2].cells[9], '60');
+  assert.equal(rows[2].cells[2], '6');
+  assert.equal(rows[2].cells[3], '4');
+  assert.equal(rows[2].cells[4], '3');
+  assert.equal(rows[2].cells[7], '29');
   assert.equal(rows[2].cells[10], '60');
+  assert.equal(rows[2].cells[11], '60');
 });
 
 test('District Presidents, Taluka Presidents, Registered Members, and Statewide Registry builders format all columns cleanly', () => {

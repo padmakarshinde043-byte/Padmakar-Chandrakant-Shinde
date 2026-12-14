@@ -18,6 +18,7 @@ import {
 import { MAHARASHTRA_34_DISTRICTS } from '../data/rkMaharashtraData';
 import {
   OFFICIAL_CADRES,
+  computeOrgStatusLeadershipCounts,
   normalizeOfficialCadre,
   normalizeCadreInText,
   type MembershipApplication,
@@ -64,14 +65,21 @@ test('MAHARASHTRA_34_DISTRICTS contains exactly 34 districts and Washim is not d
   assert.equal(washimMatches[0], 'वाशीम');
 });
 
-test('exportOrganizationStatusExcel builds cleanly with two-part sums and full vertical totals', () => {
-  const dummyStats = MAHARASHTRA_34_DISTRICTS.map((dist, idx) => ({
+test('exportOrganizationStatusExcel and computeOrgStatusLeadershipCounts handle 12 columns and separate State, Women, Division counts cleanly', () => {
+  const counts = computeOrgStatusLeadershipCounts([
+    { id: '1', name: 'श्री. अ', role: 'अध्यक्ष', region: 'महाराष्ट्र', education: '', phone: '-', category: 'राज्य कार्यकारिणी' },
+    { id: '2', name: '-', role: 'रिक्त पद', region: 'महाराष्ट्र', education: '', phone: '-', category: 'राज्य कार्यकारिणी' },
+    { id: '3', name: 'सौ. ब', role: 'महिला अध्यक्षा', region: 'महाराष्ट्र', education: '', phone: '-', category: 'महिला आघाडी राज्य कार्यकारिणी' },
+    { id: '4', name: 'श्री. क', role: 'विभागीय समन्वयक', region: 'पुणे', education: '', phone: '-', category: 'विभागीय समन्वयक' },
+    { id: '5', name: 'श्री. ड', role: 'जिल्हाध्यक्ष', region: 'नाशिक', education: '', phone: '-', category: 'जिल्हा अध्यक्ष' },
+  ]);
+  assert.deepEqual(counts, { stateLeaderCount: 1, womenLeaderCount: 1, divLeaderCount: 1 });
+
+  const dummyStats = MAHARASHTRA_34_DISTRICTS.map((dist) => ({
     district: dist,
-    stateRep: idx === 0 ? 1 : 0,
-    divRep: idx === 1 ? 1 : 0,
     distOfficial: 2,
     talukaOfficial: 1,
-    officialsTotal: (idx === 0 ? 1 : 0) + (idx === 1 ? 1 : 0) + 2 + 1,
+    officialsTotal: 3,
     extOfficerCount: 2,
     headmasterCount: 10,
     membersTotal: 12,
@@ -80,7 +88,7 @@ test('exportOrganizationStatusExcel builds cleanly with two-part sums and full v
 
   assert.equal(dummyStats[0].rowTotal, dummyStats[0].membersTotal);
   assert.doesNotThrow(() => {
-    exportOrganizationStatusExcel(dummyStats);
+    exportOrganizationStatusExcel(dummyStats, counts);
   });
 });
 

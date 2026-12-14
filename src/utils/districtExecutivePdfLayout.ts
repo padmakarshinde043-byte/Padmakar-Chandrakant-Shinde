@@ -71,21 +71,22 @@ export const DISTRICT_EXECUTIVE_PDF_COLUMNS: readonly OfficePdfColumnSpec[] = [
 
 /**
  * 2. Organization Status Matrix PDF Columns (A4 Landscape, 277 mm exact)
- * Exact 11 columns matching `exportOrganizationStatusExcel` 1:1.
- * Total width = 13 + 42 + 23 + 25 + 25 + 25 + 25 + 29 + 22 + 24 + 24 = 277.0 mm
+ * Exact 12 columns matching `exportOrganizationStatusExcel` 1:1.
+ * Total width = 11 + 38 + 20 + 24 + 21 + 23 + 23 + 23 + 27 + 21 + 23 + 23 = 277.0 mm
  */
 export const ORGANIZATION_STATUS_PDF_COLUMNS: readonly OfficePdfColumnSpec[] = [
-  { key: 'serial', header: 'अ.क्र.', widthMm: 13, hAlign: 'left', vAlign: 'middle', boldBody: true },
-  { key: 'district', header: 'जिल्ह्याचे नाव', widthMm: 42, hAlign: 'left', vAlign: 'middle', boldBody: true },
-  { key: 'stateRep', header: 'राज्य प्रतिनिधी', widthMm: 23, hAlign: 'left', vAlign: 'middle' },
-  { key: 'divRep', header: 'विभागीय प्रतिनिधी', widthMm: 25, hAlign: 'left', vAlign: 'middle' },
-  { key: 'distOff', header: 'जिल्हा पदाधिकारी', widthMm: 25, hAlign: 'left', vAlign: 'middle' },
-  { key: 'talukaOff', header: 'तालुका पदाधिकारी', widthMm: 25, hAlign: 'left', vAlign: 'middle' },
-  { key: 'offTot', header: 'एकूण पदाधिकारी', widthMm: 25, hAlign: 'left', vAlign: 'middle', boldBody: true },
-  { key: 'extOfficer', header: 'शिक्षण विस्तार अधिकारी', widthMm: 29, hAlign: 'left', vAlign: 'middle' },
-  { key: 'headmaster', header: 'केंद्रप्रमुख', widthMm: 22, hAlign: 'left', vAlign: 'middle' },
-  { key: 'memTot', header: 'एकूण सदस्य', widthMm: 24, hAlign: 'left', vAlign: 'middle', boldBody: true },
-  { key: 'grandTot', header: 'एकूण बेरीज', widthMm: 24, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'serial', header: 'अ.क्र.', widthMm: 11, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'district', header: 'जिल्ह्याचे नाव', widthMm: 38, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'stateLead', header: 'राज्य नेतृत्व', widthMm: 20, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'womenLead', header: 'महिला राज्य कार्यकारिणी', widthMm: 24, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'divRep', header: 'विभागीय प्रतिनिधी', widthMm: 21, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'distOff', header: 'जिल्हा पदाधिकारी', widthMm: 23, hAlign: 'left', vAlign: 'middle' },
+  { key: 'talukaOff', header: 'तालुका पदाधिकारी', widthMm: 23, hAlign: 'left', vAlign: 'middle' },
+  { key: 'offTot', header: 'एकूण पदाधिकारी', widthMm: 23, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'extOfficer', header: 'शिक्षण विस्तार अधिकारी', widthMm: 27, hAlign: 'left', vAlign: 'middle' },
+  { key: 'headmaster', header: 'केंद्रप्रमुख', widthMm: 21, hAlign: 'left', vAlign: 'middle' },
+  { key: 'memTot', header: 'एकूण सदस्य', widthMm: 23, hAlign: 'left', vAlign: 'middle', boldBody: true },
+  { key: 'grandTot', header: 'एकूण बेरीज', widthMm: 23, hAlign: 'left', vAlign: 'middle', boldBody: true },
 ] as const;
 
 /**
@@ -173,40 +174,56 @@ export function buildDistrictExecutivePdfRows(officials: OfficialMember[]): Offi
 }
 
 /**
- * Row Builder 2: 34 Districts Organization Status Matrix (includes bold totals summary row)
+ * Row Builder 2: 34 Districts Organization Status Matrix (includes merged statewide cols + bold totals summary row)
  */
-export function buildOrganizationStatusPdfRows(stats: Array<any>): {
+export function buildOrganizationStatusPdfRows(
+  stats: Array<any>,
+  statewideCounts?: {
+    stateLeaderCount?: number;
+    womenLeaderCount?: number;
+    divLeaderCount?: number;
+  }
+): {
   rows: OfficePdfRowData[];
   totalOfficials: number;
   totalMembers: number;
+  mergedColValues: Record<number, string>;
 } {
-  let tStateRep = 0;
-  let tDivRep = 0;
+  const list = Array.isArray(stats) ? stats : [];
+  const tStateLead =
+    statewideCounts && statewideCounts.stateLeaderCount !== undefined
+      ? Number(statewideCounts.stateLeaderCount || 0)
+      : list.reduce((acc, st) => acc + Number(st.stateRep || 0), 0);
+  const tWomenLead =
+    statewideCounts && statewideCounts.womenLeaderCount !== undefined
+      ? Number(statewideCounts.womenLeaderCount || 0)
+      : list.reduce((acc, st) => acc + Number(st.womenRep || 0), 0);
+  const tDivLead =
+    statewideCounts && statewideCounts.divLeaderCount !== undefined
+      ? Number(statewideCounts.divLeaderCount || 0)
+      : list.reduce((acc, st) => acc + Number(st.divRep || 0), 0);
+
   let tDistOff = 0;
   let tTalukaOff = 0;
-  let tOffTot = 0;
+  let tDistrictOffTot = 0;
   let tExt = 0;
   let tHm = 0;
   let tMemTot = 0;
   let tGrandTot = 0;
 
-  const rows: OfficePdfRowData[] = (stats || []).map((st, idx) => {
-    const stateRep = Number(st.stateRep || 0);
-    const divRep = Number(st.divRep || 0);
+  const rows: OfficePdfRowData[] = list.map((st, idx) => {
     const distOff = Number(st.distOfficial || 0);
     const talukaOff = Number(st.talukaOfficial || 0);
-    const offTot = st.officialsTotal ?? stateRep + divRep + distOff + talukaOff;
+    const offTot = distOff + talukaOff;
 
     const ext = Number(st.extOfficerCount || 0);
     const hm = Number(st.headmasterCount ?? st.members ?? 0);
     const memTot = st.membersTotal ?? ext + hm;
     const rowTot = st.rowTotal !== undefined ? Number(st.rowTotal) : memTot;
 
-    tStateRep += stateRep;
-    tDivRep += divRep;
     tDistOff += distOff;
     tTalukaOff += talukaOff;
-    tOffTot += offTot;
+    tDistrictOffTot += offTot;
     tExt += ext;
     tHm += hm;
     tMemTot += memTot;
@@ -216,8 +233,9 @@ export function buildOrganizationStatusPdfRows(stats: Array<any>): {
       cells: [
         toEnglishDigits(idx + 1),
         String(st.district || '-'),
-        toEnglishDigits(stateRep),
-        toEnglishDigits(divRep),
+        idx === 0 ? toEnglishDigits(tStateLead) : '',
+        idx === 0 ? toEnglishDigits(tWomenLead) : '',
+        idx === 0 ? toEnglishDigits(tDivLead) : '',
         toEnglishDigits(distOff),
         toEnglishDigits(talukaOff),
         toEnglishDigits(offTot),
@@ -229,16 +247,19 @@ export function buildOrganizationStatusPdfRows(stats: Array<any>): {
     };
   });
 
+  const tAllOfficialsTot = tStateLead + tWomenLead + tDivLead + tDistrictOffTot;
+
   rows.push({
     isSummary: true,
     cells: [
       '',
       'एकूण बेरीज (राज्य)',
-      toEnglishDigits(tStateRep),
-      toEnglishDigits(tDivRep),
+      toEnglishDigits(tStateLead),
+      toEnglishDigits(tWomenLead),
+      toEnglishDigits(tDivLead),
       toEnglishDigits(tDistOff),
       toEnglishDigits(tTalukaOff),
-      toEnglishDigits(tOffTot),
+      toEnglishDigits(tAllOfficialsTot),
       toEnglishDigits(tExt),
       toEnglishDigits(tHm),
       toEnglishDigits(tMemTot),
@@ -246,7 +267,13 @@ export function buildOrganizationStatusPdfRows(stats: Array<any>): {
     ],
   });
 
-  return { rows, totalOfficials: tOffTot, totalMembers: tMemTot };
+  const mergedColValues: Record<number, string> = {
+    2: toEnglishDigits(tStateLead),
+    3: toEnglishDigits(tWomenLead),
+    4: toEnglishDigits(tDivLead),
+  };
+
+  return { rows, totalOfficials: tAllOfficialsTot, totalMembers: tMemTot, mergedColValues };
 }
 
 /**
