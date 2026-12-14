@@ -173,22 +173,27 @@ export const LeadershipTab: React.FC<LeadershipTabProps> = ({ mode = 'state', se
 
   const meta = SECTION_META[mode];
 
-  const renderLeaderCard = (leader: Leader, palette: CapsulePalette, globalIndex: number) => {
+  const renderLeaderCard = (
+    leader: Leader,
+    palette: CapsulePalette,
+    globalIndex: number,
+    hideRegion = false
+  ) => {
     const cleanRegion = (leader.region || '').trim();
-    const showRegion = Boolean(cleanRegion && cleanRegion !== '.' && cleanRegion !== '-');
+    const showRegion = !hideRegion && Boolean(cleanRegion && cleanRegion !== '.' && cleanRegion !== '-');
     const photoKey = `${leader.id || leader.name}-${globalIndex}`;
     const showPhoto = Boolean(leader.photo && !failedImages[photoKey]);
 
     return (
       <div
         key={(leader.id || leader.name) + (leader.region || '') + globalIndex}
-        className="relative rounded-2xl bg-gradient-to-b from-white via-white to-[#f8fafc] border border-white ring-1 ring-slate-200/85 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_4px_12px_-5px_rgba(15,23,42,0.10)] hover:ring-amber-400/90 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_10px_22px_-6px_rgba(15,23,42,0.14)] mhs-card-interactive flex flex-col items-center px-3 py-3.5 sm:px-4 sm:py-4 text-center group"
+        className="relative rounded-2xl bg-gradient-to-b from-white via-white to-[#f8fafc] border border-white ring-1 ring-slate-200/85 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_4px_12px_-5px_rgba(15,23,42,0.10)] hover:ring-amber-400/90 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_10px_22px_-6px_rgba(15,23,42,0.14)] mhs-card-interactive flex flex-col items-center px-2.5 py-3 sm:px-3.5 sm:py-3.5 text-center group"
       >
         {/* Lightweight Glossy Specular Accent */}
-        <div className={`w-10 h-0.5 rounded-full bg-gradient-to-r ${palette.accentBar} mb-2.5 opacity-80`} />
+        <div className={`w-12 h-0.5 rounded-full bg-gradient-to-r ${palette.accentBar} mb-2 opacity-80`} />
 
-        {/* Compact Portrait Frame — maximizes at-a-glance visibility across rows */}
-        <div className="w-20 h-24 sm:w-24 sm:h-28 mx-auto rounded-xl bg-slate-100 flex items-center justify-center mb-2.5 overflow-hidden border border-amber-200/80 group-hover:border-amber-400 transition-colors shadow-[0_2px_8px_rgba(15,23,42,0.08)] shrink-0">
+        {/* Well-Proportioned Portrait Frame — fills card width cleanly without excessive blank margins */}
+        <div className="w-full max-w-[140px] sm:max-w-[172px] lg:max-w-[184px] aspect-[4/4.2] mx-auto rounded-xl bg-slate-100 flex items-center justify-center mb-2.5 overflow-hidden border border-amber-200/80 group-hover:border-amber-400 transition-colors shadow-[0_2px_8px_rgba(15,23,42,0.08)] shrink-0">
           {showPhoto ? (
             <img
               src={leader.photo}
@@ -203,14 +208,14 @@ export const LeadershipTab: React.FC<LeadershipTabProps> = ({ mode = 'state', se
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 bg-gradient-to-b from-slate-50 to-slate-100 px-1">
-              <ImageIcon className="w-6 h-6 opacity-45" />
-              <span className="text-[10px] font-semibold mt-1 text-slate-400">फोटो नाही</span>
+              <ImageIcon className="w-7 h-7 opacity-45" />
+              <span className="text-[11px] font-semibold mt-1 text-slate-400">फोटो नाही</span>
             </div>
           )}
         </div>
 
         {/* High-Legibility Name, Role & Region */}
-        <div className="flex-1 w-full flex flex-col justify-start space-y-1">
+        <div className="flex-1 w-full flex flex-col justify-start space-y-0.5">
           <h4 className="font-serifDevanagari text-[15px] sm:text-[17px] font-extrabold text-[#0b1e36] leading-snug group-hover:text-[#9a4a09] transition-colors">
             {leader.name}
           </h4>
@@ -230,7 +235,7 @@ export const LeadershipTab: React.FC<LeadershipTabProps> = ({ mode = 'state', se
   return (
     <div className="bg-gradient-to-b from-[#f3f5f8] via-[#f7f8fa] to-[#eef1f6] pt-2 pb-10 text-slate-800 mhs-tab-enter">
       {/* Page Header */}
-      <div className="max-w-[1240px] mx-auto px-3 sm:px-6 mb-5">
+      <div className="max-w-[1200px] mx-auto px-3 sm:px-6 mb-4">
         <div className="bg-gradient-to-b from-white to-[#fafbfd] rounded-2xl border border-slate-200/90 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_4px_14px_-6px_rgba(15,23,42,0.08)] px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-serifDevanagari text-xl sm:text-2xl font-extrabold text-[#0b1e36]">
@@ -242,14 +247,6 @@ export const LeadershipTab: React.FC<LeadershipTabProps> = ({ mode = 'state', se
               <span className="tabular-nums font-semibold text-[#0b1e36]">
                 एकूण {toMarathiNum(sectionLeaders.length)} पदाधिकारी
               </span>
-              {leaderCapsuleGroups.length > 0 && (
-                <>
-                  <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
-                  <span className="tabular-nums text-slate-500">
-                    {toMarathiNum(leaderCapsuleGroups.length)} गट
-                  </span>
-                </>
-              )}
             </p>
           </div>
           <button
@@ -266,7 +263,7 @@ export const LeadershipTab: React.FC<LeadershipTabProps> = ({ mode = 'state', se
       </div>
 
       {/* 4-Post Soft Glossy Capsule Rows */}
-      <div className="max-w-[1240px] mx-auto px-3 sm:px-6">
+      <div className="max-w-[1200px] mx-auto px-3 sm:px-6">
         {leaderCapsuleGroups.length === 0 ? (
           <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm sm:text-base text-slate-500 shadow-xs">
             {meta.emptyText}
@@ -275,51 +272,72 @@ export const LeadershipTab: React.FC<LeadershipTabProps> = ({ mode = 'state', se
           <div>
             {leaderCapsuleGroups.map((group, groupIndex) => {
               const palette = CAPSULE_PALETTES[groupIndex % CAPSULE_PALETTES.length];
-              const startNum = groupIndex * 4 + 1;
-              const endNum = startNum + group.length - 1;
               const hasNextGroup = groupIndex < leaderCapsuleGroups.length - 1;
               const nextPalette = CAPSULE_PALETTES[(groupIndex + 1) % CAPSULE_PALETTES.length];
-              const nextStart = (groupIndex + 1) * 4 + 1;
-              const nextEnd = Math.min(nextStart + 3, sectionLeaders.length);
+
+              // For Division mode, lift shared division name into centered bold capsule header & omit repeating it under each card
+              const uniqueDivisionRegions =
+                mode === 'division'
+                  ? Array.from(
+                      new Set(
+                        group
+                          .map((l) => (l.region || '').trim())
+                          .filter((r) => r && r !== '.' && r !== '-')
+                      )
+                    )
+                  : [];
+              const isSingleDivisionCapsule = mode === 'division' && uniqueDivisionRegions.length === 1;
+              const capsuleHeaderText =
+                mode === 'division'
+                  ? uniqueDivisionRegions.length > 0
+                    ? uniqueDivisionRegions.join(' · ')
+                    : meta.sectionTitle
+                  : meta.sectionTitle;
 
               return (
                 <React.Fragment key={`capsule-row-${groupIndex}`}>
                   {/* Soft Office-Tinted 4-Member Capsule */}
                   <section
-                    className={`rounded-[26px] sm:rounded-[34px] border p-3.5 sm:p-5 ${palette.containerBg} shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_22px_-12px_rgba(15,23,42,0.14)]`}
+                    className={`rounded-[24px] sm:rounded-[32px] border p-3 sm:p-4 ${palette.containerBg} shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_22px_-12px_rgba(15,23,42,0.14)]`}
                   >
-                    {/* Quiet Row Caption */}
-                    <div className="flex items-center justify-between px-1.5 pb-2.5 mb-2.5 border-b border-slate-900/[0.06]">
-                      <div className={`flex items-center gap-2 text-xs sm:text-sm font-bold ${palette.headerText}`}>
-                        <span className="tabular-nums">गट {toMarathiNum(groupIndex + 1)}</span>
-                        <span className="text-slate-400 font-normal" aria-hidden="true">·</span>
-                        <span className="text-slate-600 font-semibold tabular-nums">
-                          पदे क्र. {toMarathiNum(startNum)} ते {toMarathiNum(endNum)}
-                        </span>
-                      </div>
-                      <span className="text-[11px] sm:text-xs font-semibold text-slate-500 hidden sm:inline">
-                        {meta.sectionTitle}
+                    {/* Capsule Header: Centered Bold Division Name on Division Page, Right-Aligned Section Label on State & Women Pages */}
+                    <div
+                      className={`flex items-center px-1.5 pb-2 mb-2.5 border-b border-slate-900/[0.06] ${
+                        mode === 'division' ? 'justify-center' : 'justify-end'
+                      }`}
+                    >
+                      <span
+                        className={
+                          mode === 'division'
+                            ? 'font-serifDevanagari text-sm sm:text-base font-extrabold text-[#0b1e36] text-center tracking-wide'
+                            : `text-[11px] sm:text-xs font-bold ${palette.headerText}`
+                        }
+                      >
+                        {capsuleHeaderText}
                       </span>
                     </div>
 
                     {/* 4-Column Desktop / 2-Column Mobile Grid */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
                       {group.map((leader, idxInGroup) =>
-                        renderLeaderCard(leader, palette, groupIndex * 4 + idxInGroup)
+                        renderLeaderCard(
+                          leader,
+                          palette,
+                          groupIndex * 4 + idxInGroup,
+                          isSingleDivisionCapsule
+                        )
                       )}
                     </div>
                   </section>
 
-                  {/* Attractive Institutional Separator Between 4-Post Capsules */}
+                  {/* Clean Ornamental Separator Between 4-Post Capsules (No Group Numbers) */}
                   {hasNextGroup && (
-                    <div className="my-5 sm:my-7 flex items-center justify-center gap-3 px-4" aria-hidden="true">
+                    <div className="my-4 sm:my-6 flex items-center justify-center gap-3 px-6" aria-hidden="true">
                       <div className={`h-px flex-1 bg-gradient-to-r from-transparent ${palette.dividerVia} to-slate-300/70`} />
-                      <div className="flex items-center gap-2 text-[11px] sm:text-xs font-semibold text-slate-500 whitespace-nowrap select-none">
-                        <span className="text-amber-600/80 text-[10px]">◆</span>
-                        <span className={`tabular-nums ${nextPalette.headerText}`}>
-                          गट {toMarathiNum(groupIndex + 2)} · क्र. {toMarathiNum(nextStart)}–{toMarathiNum(nextEnd)}
-                        </span>
-                        <span className="text-amber-600/80 text-[10px]">◆</span>
+                      <div className="flex items-center gap-2 text-amber-600/75 text-[10px] select-none">
+                        <span>◆</span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+                        <span>◆</span>
                       </div>
                       <div className={`h-px flex-1 bg-gradient-to-l from-transparent ${nextPalette.dividerVia} to-slate-300/70`} />
                     </div>
