@@ -8,12 +8,14 @@ import { PushNotificationPrompt } from './components/PushNotificationPrompt';
 import { WebsiteFeedbackModal } from './components/WebsiteFeedbackModal';
 import { MemberLoginModal } from './components/MemberLoginModal';
 import { MemberPortalProfile } from './utils/memberAuth';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import {
   clearStoredMemberSession,
   fetchMemberSessionMe,
   getStoredMemberSession,
   logoutMemberSession,
 } from './utils/memberAuthClient';
+import { useMobilePageSwipe } from './hooks/useMobilePageSwipe';
 
 const loadAboutTab = () => import('./components/AboutTab');
 const loadLeadershipTab = () => import('./components/LeadershipTab');
@@ -173,6 +175,13 @@ export function App() {
     setCurrentTabState(normalized);
     syncBrowserUrlForTab(normalized, 'push');
   }, []);
+
+  const { swipeHint, swipeHandlers } = useMobilePageSwipe({
+    currentTab,
+    onNavigate: navigateToTab,
+    onPrefetchTab: prefetchTabChunk,
+    disabled: isMemberLoginModalOpen,
+  });
 
   // Track visited tabs, keep document <title> + canonical link synced, and normalize legacy hash routes
   useEffect(() => {
@@ -889,7 +898,7 @@ export function App() {
         onPrefetchTab={prefetchTabChunk}
       />
 
-      <main className="flex-1">
+      <main className="flex-1" {...swipeHandlers}>
         {(visitedTabs.home || currentTab === 'home') && (
           <div className={currentTab === 'home' ? 'block mhs-tab-enter' : 'hidden'}>
             <HomeTab
@@ -1006,6 +1015,39 @@ export function App() {
           )}
         </Suspense>
       </main>
+
+      {swipeHint && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed top-1/2 -translate-y-1/2 z-40 pointer-events-none transition-all duration-150 ${
+            swipeHint.direction === 'next' ? 'right-3' : 'left-3'
+          }`}
+        >
+          <div
+            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-2xl shadow-xl border backdrop-blur-xs ${
+              swipeHint.ready
+                ? 'bg-[#0b1e36] text-white border-amber-400 scale-100 opacity-100'
+                : 'bg-[#0b1e36]/85 text-slate-100 border-white/25 scale-95 opacity-85'
+            }`}
+          >
+            {swipeHint.direction === 'prev' && (
+              <ArrowLeft className="w-4 h-4 text-[#efb24b] shrink-0" />
+            )}
+            <div className={swipeHint.direction === 'next' ? 'text-right' : 'text-left'}>
+              <div className="text-[10px] font-bold text-amber-300 leading-tight">
+                {swipeHint.direction === 'next' ? 'पुढील पान' : 'मागील पान'}
+              </div>
+              <div className="text-xs font-extrabold text-white leading-snug max-w-[160px] truncate">
+                {swipeHint.target.label}
+              </div>
+            </div>
+            {swipeHint.direction === 'next' && (
+              <ArrowRight className="w-4 h-4 text-[#efb24b] shrink-0" />
+            )}
+          </div>
+        </div>
+      )}
 
       <PageNavigationBar
         currentTab={currentTab}

@@ -607,6 +607,7 @@ function LatestUpdatesCarousel({ banners, setFullScreenPhoto }: { banners: Lates
 
       <div
         className="w-full bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-md overflow-hidden select-none"
+        data-no-swipe={activeBanners.length > 1 ? 'true' : undefined}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
