@@ -1137,7 +1137,7 @@ app.use(
           'https://*.google.com',
         ],
         workerSrc: ["'self'", 'blob:'],
-        manifestSrc: ["'none'"],
+        manifestSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         upgradeInsecureRequests: null,
@@ -7092,10 +7092,36 @@ async function startServer() {
     return res.status(404).type('text/plain').send('Sitemap not found');
   });
 
-  // Explicitly disable PWA manifest endpoints so browsers never show "Install App" or "Add to Home Screen" buttons
+  // Serve PWABuilder-compliant Web App Manifest (browser install popups remain suppressed client-side)
   app.get(['/manifest.webmanifest', '/manifest.json', '/site.webmanifest'], (_req, res) => {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    return res.status(404).type('text/plain').send('Not Found');
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', 'manifest.webmanifest'),
+      path.resolve(process.cwd(), 'public', 'manifest.webmanifest'),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.sendFile(p);
+      }
+    }
+    return res.status(404).type('text/plain').send('Manifest not found');
+  });
+
+  // Serve lightweight Mahasangh offline fallback page
+  app.get('/offline.html', (_req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'dist', 'offline.html'),
+      path.resolve(process.cwd(), 'public', 'offline.html'),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.sendFile(p);
+      }
+    }
+    return res.status(404).type('text/plain').send('Offline page not found');
   });
 
   // Serve the real Service Worker (public/sw.js or dist/sw.js) for Web Push Notifications & offline caching

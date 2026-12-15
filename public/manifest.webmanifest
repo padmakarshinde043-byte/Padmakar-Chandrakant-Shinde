@@ -1,0 +1,63 @@
+{
+  "id": "/",
+  "name": "महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ",
+  "short_name": "महासंघ",
+  "description": "महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ (नोंदणी क्र. श्रमिक संघ – महा/एनएसके/एन/2427) — ऑनलाईन सदस्यत्व नोंदणी, डिजिटल आयकार्ड, शासन निर्णय, परिपत्रके व पदाधिकारी माहिती पोर्टल.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "lang": "mr-IN",
+  "dir": "ltr",
+  "theme_color": "#09243f",
+  "background_color": "#fbf8f2",
+  "categories": ["education", "government", "news"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "सदस्यत्व नोंदणी",
+      "short_name": "सदस्यत्व",
+      "url": "/membership",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "शासन निर्णय व परिपत्रके",
+      "short_name": "शासन निर्णय",
+      "url": "/circulars",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "ताज्या बातम्या",
+      "short_name": "बातम्या",
+      "url": "/news",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "संपर्क",
+      "short_name": "संपर्क",
+      "url": "/contact",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

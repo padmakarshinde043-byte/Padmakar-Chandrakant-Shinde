@@ -10,22 +10,22 @@ import {
 
 const INDEX_HTML_PATH = path.resolve(process.cwd(), 'index.html');
 
-test('index.html does not contain PWA manifest link or mobile-web-app-capable meta tags', () => {
+test('index.html includes PWABuilder-compliant manifest link and mobile web app metadata', () => {
   const html = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
   assert.equal(
-    /<link[^>]+rel=["']manifest["']/i.test(html),
-    false,
-    'index.html must not link a web app manifest'
+    /<link[^>]+rel=["']manifest["'][^>]+href=["']\/manifest\.webmanifest["']/i.test(html),
+    true,
+    'index.html must link /manifest.webmanifest for Play Store TWA / PWABuilder'
   );
   assert.equal(
     /mobile-web-app-capable/i.test(html),
-    false,
-    'index.html must not contain mobile-web-app-capable'
+    true,
+    'index.html must include mobile-web-app-capable'
   );
   assert.equal(
     /apple-mobile-web-app-capable/i.test(html),
-    false,
-    'index.html must not contain apple-mobile-web-app-capable'
+    true,
+    'index.html must include apple-mobile-web-app-capable'
   );
 });
 

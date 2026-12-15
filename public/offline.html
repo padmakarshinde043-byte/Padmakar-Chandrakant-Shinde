@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="mr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+    <meta name="theme-color" content="#09243f" />
+    <title>ऑफलाईन — महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ</title>
+    <style>
+      :root {
+        --navy: #09243f;
+        --navy-soft: #13355c;
+        --saffron: #df6b16;
+        --gold: #efb24b;
+        --paper: #fbf8f2;
+        --ink: #0f243d;
+        --muted: #4b5e73;
+        --line: #e4dac8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: linear-gradient(180deg, #f3ede0 0%, var(--paper) 45%, #f4f6fa 100%);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, 'Noto Sans Devanagari', 'Segoe UI', Roboto, sans-serif;
+        line-height: 1.6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .shell {
+        width: 100%;
+        max-width: 560px;
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        overflow: hidden;
+        box-shadow: 0 18px 42px -18px rgba(9, 36, 63, 0.22);
+      }
+      .banner {
+        background: linear-gradient(135deg, var(--navy) 0%, var(--navy-soft) 100%);
+        color: #ffffff;
+        padding: 22px 20px 20px;
+        text-align: center;
+        border-bottom: 3px solid var(--gold);
+      }
+      .crest {
+        width: 76px;
+        height: 76px;
+        margin: 0 auto 12px;
+        border-radius: 9999px;
+        background: #ffffff;
+        border: 2.5px solid var(--gold);
+        padding: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      }
+      .crest img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        border-radius: 9999px;
+      }
+      .eyebrow {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--gold);
+        letter-spacing: 0.02em;
+      }
+      .title {
+        margin: 4px 0 4px;
+        font-size: 20px;
+        font-weight: 800;
+        line-height: 1.3;
+        color: #ffffff;
+      }
+      .reg {
+        margin: 0;
+        font-size: 12px;
+        color: #dbe6f5;
+        font-weight: 600;
+      }
+      .content {
+        padding: 18px 18px 20px;
+      }
+      .offline-alert {
+        background: #fff7ed;
+        border: 1px solid #fed7aa;
+        border-radius: 16px;
+        padding: 14px 15px;
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        margin-bottom: 16px;
+      }
+      .offline-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: #ffedd5;
+        color: #c2410c;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .offline-alert h2 {
+        margin: 0 0 3px;
+        font-size: 15px;
+        font-weight: 800;
+        color: #9a3412;
+      }
+      .offline-alert p {
+        margin: 0;
+        font-size: 13px;
+        color: #7c2d12;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      .btn-retry {
+        flex: 1;
+        appearance: none;
+        border: none;
+        border-radius: 14px;
+        padding: 12px 18px;
+        background: linear-gradient(135deg, var(--navy) 0%, #173c68 100%);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 8px 18px -10px rgba(9, 36, 63, 0.55);
+      }
+      .btn-retry:active {
+        transform: scale(0.98);
+      }
+      .status-note {
+        text-align: center;
+        font-size: 12px;
+        font-weight: 700;
+        color: #9a3412;
+        margin: -10px 0 14px;
+        min-height: 18px;
+      }
+      .status-note.ok {
+        color: #15803d;
+      }
+      .info-card {
+        background: #faf8f4;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px 15px;
+      }
+      .info-heading {
+        margin: 0 0 8px;
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--navy);
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--line);
+      }
+      .info-desc {
+        margin: 0 0 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .fact-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding-top: 7px;
+        border-top: 1px dashed #e2d8c7;
+      }
+      .fact-row:first-child {
+        padding-top: 0;
+        border-top: none;
+      }
+      .fact-label {
+        color: var(--muted);
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .fact-value {
+        color: var(--ink);
+        font-weight: 700;
+        text-align: right;
+      }
+      .contact-strip {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .contact-strip strong {
+        color: var(--navy);
+      }
+      .footer-note {
+        text-align: center;
+        font-size: 11px;
+        color: #64748b;
+        margin: 14px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell" role="main">
+      <header class="banner">
+        <div class="crest">
+          <img
+            src="/logo-opt.webp"
+            alt="महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ मानचिन्ह"
+            onerror="this.onerror=null;this.src='/pwa-192x192.png';"
+          />
+        </div>
+        <p class="eyebrow">महाराष्ट्र राज्य</p>
+        <h1 class="title">केंद्रप्रमुख व अधिकारी महासंघ</h1>
+        <p class="reg">नोंदणी क्र. श्रमिक संघ – महा/एनएसके/एन/2427</p>
+      </header>
+
+      <div class="content">
+        <section class="offline-alert" aria-live="polite">
+          <div class="offline-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="2" y1="2" x2="22" y2="22" />
+              <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+              <path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
+              <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76" />
+              <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" />
+              <path d="M5 13a10 10 0 0 1 5.24-2.76" />
+              <line x1="12" y1="20" x2="12.01" y2="20" />
+            </svg>
+          </div>
+          <div>
+            <h2>इंटरनेट संपर्क बंद आहे</h2>
+            <p>
+              सध्या तुमचा मोबाईल डेटा किंवा Wi-Fi सुरू नाही. इंटरनेट सुरू होताच महासंघ ॲप आपोआप उघडेल किंवा खालील बटणावर क्लिक करा.
+            </p>
+          </div>
+        </section>
+
+        <div class="actions">
+          <button type="button" class="btn-retry" id="mhs-retry-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            <span>पुन्हा प्रयत्न करा (Retry)</span>
+          </button>
+        </div>
+        <div id="mhs-status-note" class="status-note"></div>
+
+        <section class="info-card" aria-label="महासंघ संघटना परिचय">
+          <h3 class="info-heading">संघटना परिचय — संघटन · सन्मान · समर्पण</h3>
+          <p class="info-desc">
+            महाराष्ट्रातील सर्व ३४ जिल्हे व ३५०+ तालुक्यांतील केंद्रप्रमुख आणि शिक्षण विस्तार अधिकारी संवर्गाच्या हक्क, पदोन्नती, प्रशासकीय सक्षमीकरण व शैक्षणिक गुणवत्तेसाठी कार्यरत अधिकृत नोंदणीकृत महासंघ.
+          </p>
+          <div class="facts">
+            <div class="fact-row">
+              <span class="fact-label">संस्थापक राज्याध्यक्ष</span>
+              <span class="fact-value">श्री. राजेंद्र शिवाजी खैरनार</span>
+            </div>
+            <div class="fact-row">
+              <span class="fact-label">कार्यक्षेत्र</span>
+              <span class="fact-value">महाराष्ट्र राज्य (३४ जिल्हे)</span>
+            </div>
+            <div class="fact-row">
+              <span class="fact-label">अधिकृत पोर्टल</span>
+              <span class="fact-value">mahasangh.in</span>
+            </div>
+          </div>
+          <div class="contact-strip">
+            <div><strong>मुख्य कार्यालय:</strong> १३१, पाटणे, ता. मालेगाव, जि. नाशिक – ४२३२०३</div>
+            <div><strong>संपर्क:</strong> +91 9860704098 · <strong>ई-मेल:</strong> mahasangh2026@gmail.com</div>
+          </div>
+        </section>
+
+        <p class="footer-note">
+          हे नोंदणीकृत कर्मचारी संघटनेचे अधिकृत डिजिटल माहिती पोर्टल आहे.
+        </p>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var btn = document.getElementById('mhs-retry-btn');
+        var note = document.getElementById('mhs-status-note');
+
+        function tryReconnect() {
+          if (note) {
+            note.className = 'status-note';
+            note.textContent = 'इंटरनेट तपासत आहे...';
+          }
+          fetch('/', { method: 'HEAD', cache: 'no-store' })
+            .then(function (res) {
+              if (res && res.ok) {
+                if (note) {
+                  note.className = 'status-note ok';
+                  note.textContent = 'इंटरनेट सुरू झाले आहे! ॲप उघडत आहे...';
+                }
+                window.location.replace('/');
+              } else {
+                throw new Error('offline');
+              }
+            })
+            .catch(function () {
+              if (note) {
+                note.className = 'status-note';
+                note.textContent = 'अजूनही इंटरनेट सुरू नाही. कृपया डेटा किंवा Wi-Fi तपासा.';
+              }
+            });
+        }
+
+        if (btn) btn.addEventListener('click', tryReconnect);
+        window.addEventListener('online', tryReconnect);
+      })();
+    </script>
+  </body>
+</html>

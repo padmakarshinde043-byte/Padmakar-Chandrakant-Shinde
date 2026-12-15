@@ -1,33 +1,57 @@
-const CACHE_NAME = 'mahasangh-pwa-cache-v33';
-const STATIC_ASSETS = [
-  '/logo.png',
+const SHELL_CACHE = 'mahasangh-shell-v35';
+const ASSET_CACHE = 'mahasangh-assets-v35';
+const MEDIA_CACHE = 'mahasangh-media-v35';
+const ACTIVE_CACHES = [SHELL_CACHE, ASSET_CACHE, MEDIA_CACHE];
+
+const MAX_ASSET_ENTRIES = 50;
+const MAX_MEDIA_ENTRIES = 90;
+
+const CORE_SHELL_ASSETS = [
+  '/offline.html',
   '/logo-opt.webp',
-  '/president.jpg',
+  '/logo.png',
   '/president.webp',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
-  '/favicon.ico'
+  '/favicon.ico',
 ];
+
+async function trimCache(cacheName, maxEntries) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    if (keys.length <= maxEntries) return;
+    const excess = keys.length - maxEntries;
+    await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+  } catch {
+    // Ignore storage quota cleanup errors
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(asset)));
-    }).then(() => self.skipWaiting())
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => Promise.allSettled(CORE_SHELL_ASSETS.map((asset) => cache.add(asset))))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (!ACTIVE_CACHES.includes(key)) {
+              return caches.delete(key);
+            }
+            return undefined;
+          })
+        )
+      )
+      .then(() => self.clients.claim())
   );
 });
 
@@ -41,23 +65,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept manifest, service worker, or hashed Vite JS/CSS chunks (/assets/)
-  // Letting the browser handle /assets/ directly avoids stale chunk hash errors after new deployments.
-  if (
-    url.pathname.includes('manifest') ||
-    url.pathname === '/sw.js' ||
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.match(/\.(js|mjs|css|map)$/i)
-  ) {
+  // Never intercept service worker itself or manifest files (always fresh for PWABuilder & updates)
+  if (url.pathname === '/sw.js' || url.pathname.includes('manifest')) {
     return;
   }
 
-  // For images, immutable MySQL media files, and fonts: Cache First
-  if (
-    isImmutableMediaRoute ||
-    url.pathname.match(/\.(png|jpg|jpeg|webp|svg|ico|woff|woff2|ttf)$/i) ||
-    url.origin.includes('fonts.gstatic.com')
-  ) {
+  // Immutable hashed Vite JS/CSS chunks (/assets/*): Cache-First for instant repeat opens
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/') && url.pathname.match(/\.(js|mjs|css)$/i)) {
     event.respondWith(
       caches.match(event.request).then((cachedResponse) => {
         if (cachedResponse) {
@@ -66,33 +80,68 @@ self.addEventListener('fetch', (event) => {
         return fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseClone);
+            caches.open(ASSET_CACHE).then((cache) => {
+              cache.put(event.request, responseClone).then(() => trimCache(ASSET_CACHE, MAX_ASSET_ENTRIES));
             });
           }
           return networkResponse;
-        }).catch(() => {
-          return new Response('', { status: 404, statusText: 'Offline Image' });
         });
       })
     );
     return;
   }
 
-  // For HTML page navigations: ALWAYS Network-First so newly deployed index.html is picked up immediately
+  // Skip source maps and non-hashed dev scripts
+  if (url.pathname.match(/\.(js|mjs|css|map)$/i)) {
+    return;
+  }
+
+  // Images, immutable MySQL media files, and Google Fonts: Cache-First with bounded storage
+  if (
+    isImmutableMediaRoute ||
+    url.pathname.match(/\.(png|jpg|jpeg|webp|svg|ico|woff|woff2|ttf)$/i) ||
+    url.origin.includes('fonts.gstatic.com') ||
+    url.origin.includes('fonts.googleapis.com')
+  ) {
+    event.respondWith(
+      caches.match(event.request).then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        return fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
+              const responseClone = networkResponse.clone();
+              caches.open(MEDIA_CACHE).then((cache) => {
+                cache.put(event.request, responseClone).then(() => trimCache(MEDIA_CACHE, MAX_MEDIA_ENTRIES));
+              });
+            }
+            return networkResponse;
+          })
+          .catch(() => new Response('', { status: 404, statusText: 'Offline Asset' }));
+      })
+    );
+    return;
+  }
+
+  // HTML page navigations: Network-First so updates appear immediately, falling back to attractive Mahasangh offline.html
   if (event.request.mode === 'navigate' || (event.request.headers.get('accept') || '').includes('text/html')) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
+            caches.open(SHELL_CACHE).then((cache) => {
               cache.put('/index.html', responseClone);
             });
           }
           return networkResponse;
         })
-        .catch(() => caches.match(event.request).then((r) => r || caches.match('/index.html')))
+        .catch(() =>
+          caches
+            .match('/offline.html')
+            .then((offlinePage) => offlinePage || caches.match('/index.html'))
+        )
     );
     return;
   }

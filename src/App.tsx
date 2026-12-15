@@ -408,17 +408,17 @@ export function App() {
         console.warn('Data init error:', err);
       });
 
-    // 2. Defer non-critical background prefetches until browser is idle
+    // 2. Defer lightweight background prefetches until browser is idle (skip when offline or on Data Saver / 2G)
     const runDeferredPrefetches = () => {
+      if (typeof navigator !== 'undefined') {
+        if (!navigator.onLine) return;
+        const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+        if (conn?.saveData || conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') {
+          return;
+        }
+      }
       testConnectionOncePerSession().catch(() => {});
       loadSecondaryPublicData();
-      import('./services/rkFirebaseService')
-        .then(({ fetchDynamicLeaders, fetchOfficials, fetchAppointedPosts }) => {
-          fetchDynamicLeaders(false).catch(() => {});
-          fetchOfficials(false).catch(() => {});
-          fetchAppointedPosts(false).catch(() => {});
-        })
-        .catch(() => {});
     };
 
     const w = window as unknown as {
@@ -426,10 +426,10 @@ export function App() {
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === 'function') {
-      const idleId = w.requestIdleCallback(runDeferredPrefetches, { timeout: 2400 });
+      const idleId = w.requestIdleCallback(runDeferredPrefetches, { timeout: 3000 });
       return () => w.cancelIdleCallback?.(idleId);
     }
-    const timerId = window.setTimeout(runDeferredPrefetches, 2000);
+    const timerId = window.setTimeout(runDeferredPrefetches, 2500);
     return () => window.clearTimeout(timerId);
   }, [currentTab, loadSecondaryPublicData]);
 
