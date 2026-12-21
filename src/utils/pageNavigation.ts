@@ -8,6 +8,7 @@ export interface NavPageItem {
 export const MAIN_NAV_PAGES: readonly NavPageItem[] = [
   { id: 'home', label: 'मुख्यपृष्ठ' },
   { id: 'about', label: 'आमच्याबद्दल' },
+  { id: 'founder_profile', label: 'संस्थापक' },
   { id: 'leadership', label: 'राज्य नेतृत्व' },
   { id: 'women_leadership', label: 'महिला आघाडी' },
   { id: 'division_leadership', label: 'विभाग नेतृत्व' },
@@ -33,22 +34,14 @@ const CONTACT_PAGE = MAIN_NAV_PAGES[MAIN_NAV_PAGES.length - 1];
 
 /**
  * Resolves the previous and next public navigation pages for any active tab.
- * Uses circular sequence across the 12 main portal pages and sensible neighbors
- * for auxiliary public views (founder_profile, privacy) so users at the bottom
- * of every page can always move directly backward or forward.
+ * Uses circular sequence across the 13 main portal pages (including संस्थापक
+ * right after आमच्याबद्दल) and sensible neighbors for auxiliary public views
+ * (privacy) so users at the bottom of every page can always move directly
+ * backward or forward.
  */
 export function getAdjacentPages(currentTab: string): AdjacentPagesResult {
   const normalized = normalizeTabId(currentTab);
   const totalPages = MAIN_NAV_PAGES.length;
-
-  if (normalized === 'founder_profile') {
-    return {
-      prev: HOME_PAGE,
-      next: ABOUT_PAGE,
-      currentIndex: 0,
-      totalPages,
-    };
-  }
 
   if (normalized === 'privacy') {
     return {

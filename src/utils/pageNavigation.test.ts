@@ -2,12 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAIN_NAV_PAGES, getAdjacentPages } from './pageNavigation';
 
-test('MAIN_NAV_PAGES contains all 12 main public pages in exact order', () => {
-  assert.equal(MAIN_NAV_PAGES.length, 12);
+test('MAIN_NAV_PAGES contains all 13 main public pages in exact order with संस्थापक after आमच्याबद्दल', () => {
+  assert.equal(MAIN_NAV_PAGES.length, 13);
   assert.equal(MAIN_NAV_PAGES[0].id, 'home');
   assert.equal(MAIN_NAV_PAGES[0].label, 'मुख्यपृष्ठ');
-  assert.equal(MAIN_NAV_PAGES[11].id, 'contact');
-  assert.equal(MAIN_NAV_PAGES[11].label, 'संपर्क');
+  assert.equal(MAIN_NAV_PAGES[1].id, 'about');
+  assert.equal(MAIN_NAV_PAGES[1].label, 'आमच्याबद्दल');
+  assert.equal(MAIN_NAV_PAGES[2].id, 'founder_profile');
+  assert.equal(MAIN_NAV_PAGES[2].label, 'संस्थापक');
+  assert.equal(MAIN_NAV_PAGES[3].id, 'leadership');
+  assert.equal(MAIN_NAV_PAGES[12].id, 'contact');
+  assert.equal(MAIN_NAV_PAGES[12].label, 'संपर्क');
 });
 
 test('getAdjacentPages wraps cleanly at first and last pages', () => {
@@ -32,13 +37,16 @@ test('getAdjacentPages returns exact sequential neighbors for middle pages and o
 
   const fromObjectives = getAdjacentPages('objectives');
   assert.equal(fromObjectives.prev.id, 'home');
-  assert.equal(fromObjectives.next.id, 'leadership');
+  assert.equal(fromObjectives.next.id, 'founder_profile');
+  assert.equal(fromObjectives.next.label, 'संस्थापक');
 });
 
-test('getAdjacentPages handles auxiliary public pages (founder_profile and privacy)', () => {
+test('getAdjacentPages places founder_profile between about and leadership, and handles privacy', () => {
   const fromFounder = getAdjacentPages('founder_profile');
-  assert.equal(fromFounder.prev.id, 'home');
-  assert.equal(fromFounder.next.id, 'about');
+  assert.equal(fromFounder.prev.id, 'about');
+  assert.equal(fromFounder.prev.label, 'आमच्याबद्दल');
+  assert.equal(fromFounder.next.id, 'leadership');
+  assert.equal(fromFounder.next.label, 'राज्य नेतृत्व');
 
   const fromPrivacy = getAdjacentPages('privacy');
   assert.equal(fromPrivacy.prev.id, 'contact');
