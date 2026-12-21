@@ -49,7 +49,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   }, [fullScreenPhoto]);
 
   return (
-    <div className="bg-slate-50 text-slate-800">
+    <div className="bg-[#f3f6fb] text-slate-800">
       {/* Hero Section: Compact, Executive Asymmetric Portal */}
       <section className="relative bg-gradient-to-b from-[#152f59] via-[#193568] to-[#132b52] text-white pt-5 pb-8 sm:pt-7 sm:pb-10 px-4 sm:px-6 overflow-hidden border-b border-slate-700/80">
         {/* Subtle architectural background texture */}
@@ -57,12 +57,11 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           className="absolute inset-0 opacity-10 bg-cover bg-center pointer-events-none mix-blend-overlay"
           style={{ backgroundImage: `url('/heding.webp')` }}
         />
-        <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
         <div className="relative max-w-[1240px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           {/* Left Column: Authoritative Mission Statement & Core CTAs */}
           <div className="lg:col-span-7 space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 bg-white/10 backdrop-blur-xs rounded-full border border-amber-400/30 text-amber-300 text-xs sm:text-sm font-semibold">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 bg-white/10 rounded-full border border-amber-400/30 text-amber-300 text-xs sm:text-sm font-semibold">
               <ShieldCheck className="w-4 h-4 text-amber-400" />
               <span>शासन नोंदणीकृत श्रमिक संघटना · नोंदणी क्र. {ORG_DETAILS.registrationNo}</span>
             </div>
@@ -77,7 +76,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             </p>
 
             {/* Key Organization Stats Strip (Even bolder and more prominent per user request) */}
-            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 pt-5 border-t border-slate-700/80 bg-white/5 p-4 rounded-xl backdrop-blur-xs">
+            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 pt-5 border-t border-slate-700/80 bg-white/[0.07] p-4 rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
               <div className="flex items-center gap-6 sm:gap-8">
                 <div>
                   <strong className="block text-2xl sm:text-3xl font-black font-mono text-amber-300 drop-shadow-sm">
@@ -125,7 +124,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
           {/* Right Column: Founder State President Feature Card */}
           <div className="lg:col-span-5">
-            <div className="bg-[#10254a]/90 rounded-xl border border-amber-400/45 p-5 sm:p-6 shadow-xl relative backdrop-blur-md">
+            <div className="bg-gradient-to-b from-[#132b54] to-[#0d2041] rounded-xl border border-amber-400/45 p-5 sm:p-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_32px_-12px_rgba(0,0,0,0.45)] relative">
               <div className="absolute top-3 right-3 bg-amber-500/20 text-amber-300 border border-amber-400/40 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                 संस्थापक नेतृत्व
               </div>
@@ -279,27 +278,28 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
           {/* Hub 1: Membership Registration */}
           <div
             onClick={() => {
               setCurrentTab('membership');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="mhs-card-interactive mhs-stagger-1 group bg-white p-4 sm:p-5 rounded-xl border border-slate-200 hover:border-amber-500 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+            className="mhs-card-interactive mhs-stagger-1 mhs-glossy-amber group p-5 rounded-[24px] cursor-pointer flex flex-col justify-between"
           >
             <div>
-              <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center mb-3 group-hover:bg-amber-500 group-hover:text-white transition-colors">
+              <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60 mb-3.5" />
+              <div className="w-11 h-11 rounded-2xl mhs-icon-amber text-white flex items-center justify-center mb-3.5">
                 <Users className="w-5 h-5" />
               </div>
-              <h3 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] group-hover:text-amber-800 transition-colors">
+              <h3 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] group-hover:text-amber-800 transition-colors">
                 डिजिटल सदस्यत्व नोंदणी
               </h3>
               <p className="text-base text-slate-600 mt-2 leading-relaxed">
                 आजीवन (₹100), वार्षिक (₹120) व पेमेंट गेटवे चार्ज (₹6.00) अशा एकूण ₹226.00 शुल्कासह सुरक्षित ऑनलाईन अर्ज व पेमेंट सुविधा. अर्जाची लाईव्ह स्थिती तपासा, जिल्हा व तालुकानिहाय नोंदणीकृत अधिकृत सभासद यादी पहा आणि मंजुरीनंतर फोटो व सदस्य क्रमांकासह अधिकृत डिजिटल ओळखपत्र (PDF) थेट डाऊनलोड करा.
               </p>
             </div>
-            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-sm sm:text-base font-bold text-amber-700 group-hover:text-amber-800">
+            <div className="pt-3 mt-4 border-t border-amber-200/60 flex items-center justify-between text-sm sm:text-base font-bold text-amber-800 group-hover:text-amber-950">
               <span>ऑनलाईन अर्ज करा</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
@@ -311,20 +311,21 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               setCurrentTab('appointments');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="mhs-card-interactive mhs-stagger-2 group bg-white p-4 sm:p-5 rounded-xl border border-slate-200 hover:border-blue-600 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+            className="mhs-card-interactive mhs-stagger-2 mhs-glossy-sky group p-5 rounded-[24px] cursor-pointer flex flex-col justify-between"
           >
             <div>
-              <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-800 flex items-center justify-center mb-3 group-hover:bg-[#0b1e36] group-hover:text-white transition-colors">
+              <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-sky-600/80 to-sky-300/60 mb-3.5" />
+              <div className="w-11 h-11 rounded-2xl mhs-icon-navy text-[#f7c867] flex items-center justify-center mb-3.5">
                 <Award className="w-5 h-5" />
               </div>
-              <h3 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] group-hover:text-blue-900 transition-colors">
+              <h3 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] group-hover:text-blue-900 transition-colors">
                 पदाधिकारी व नियुक्ती पत्रे
               </h3>
               <p className="text-base text-slate-600 mt-2 leading-relaxed">
                 महाराष्ट्रातील सर्व 34 जिल्हे व 350+ तालुक्यांतील अधिकृत कार्यकारिणी निर्देशिका एका क्लिकवर पहा. जिल्हाध्यक्ष व राज्याध्यक्ष लॉगिनद्वारे कार्यकारिणी संपादन, A4 रंगीत स्वाक्षरीयुक्त अधिकृत नियुक्ती पत्रे तयार करणे, WhatsApp प्रेषण तसेच अधिकृत लेटरहेड PDF व Excel याद्या डाऊनलोड करण्याची संपूर्ण प्रणाली.
               </p>
             </div>
-            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-sm sm:text-base font-bold text-blue-700 group-hover:text-blue-900">
+            <div className="pt-3 mt-4 border-t border-sky-200/70 flex items-center justify-between text-sm sm:text-base font-bold text-[#134278] group-hover:text-[#0b1e36]">
               <span>नियुक्ती पत्रे पहा</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
@@ -336,20 +337,21 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               setCurrentTab('circulars');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="mhs-card-interactive mhs-stagger-3 group bg-white p-4 sm:p-5 rounded-xl border border-slate-200 hover:border-emerald-600 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+            className="mhs-card-interactive mhs-stagger-3 mhs-glossy-emerald group p-5 rounded-[24px] cursor-pointer flex flex-col justify-between"
           >
             <div>
-              <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center mb-3 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+              <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-emerald-300/60 via-emerald-600/80 to-emerald-300/60 mb-3.5" />
+              <div className="w-11 h-11 rounded-2xl mhs-icon-emerald text-[#f7c867] flex items-center justify-center mb-3.5">
                 <FileText className="w-5 h-5" />
               </div>
-              <h3 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] group-hover:text-emerald-900 transition-colors">
+              <h3 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] group-hover:text-emerald-900 transition-colors">
                 शासन निर्णय व परिपत्रके
               </h3>
               <p className="text-base text-slate-600 mt-2 leading-relaxed">
                 शालेय शिक्षण विभाग व प्राथमिक शिक्षण संचालनालयाचे अद्ययावत शासन निर्णय (GR), परिपत्रके, केंद्रप्रमुख व शिक्षण विस्तार अधिकारी पदोन्नती, सेवाज्येष्ठता, वेतनश्रेणी आदेश तसेच महासंघाने शासनास सादर केलेली अधिकृत निवेदने एकाच ठिकाणी वाचण्यासाठी व PDF स्वरूपात डाऊनलोड करण्यासाठी उपलब्ध आहेत.
               </p>
             </div>
-            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-sm sm:text-base font-bold text-emerald-700 group-hover:text-emerald-900">
+            <div className="pt-3 mt-4 border-t border-emerald-200/70 flex items-center justify-between text-sm sm:text-base font-bold text-emerald-800 group-hover:text-emerald-950">
               <span>परिपत्रके वाचा</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
@@ -361,21 +363,22 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               setCurrentTab('leadership');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="mhs-card-interactive mhs-stagger-4 group bg-white p-4 sm:p-5 rounded-xl border border-slate-200 hover:border-purple-600 shadow-sm hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
+            className="mhs-card-interactive mhs-stagger-4 mhs-glossy-indigo group p-5 rounded-[24px] cursor-pointer flex flex-col justify-between"
           >
             <div>
-              <div className="w-10 h-10 rounded-lg bg-purple-50 text-purple-800 flex items-center justify-center mb-3 group-hover:bg-purple-700 group-hover:text-white transition-colors">
+              <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-indigo-300/60 via-indigo-600/80 to-indigo-300/60 mb-3.5" />
+              <div className="w-11 h-11 rounded-2xl mhs-icon-indigo text-[#f7c867] flex items-center justify-center mb-3.5">
                 <School className="w-5 h-5" />
               </div>
-              <h3 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] group-hover:text-purple-900 transition-colors">
+              <h3 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] group-hover:text-indigo-950 transition-colors">
                 राज्य व जिल्हा पदाधिकारी
               </h3>
               <p className="text-base text-slate-600 mt-2 leading-relaxed">
                 महासंघाची राज्य कार्यकारिणी, महिला आघाडी राज्य कार्यकारिणी, विभागीय कार्यकारिणी, राज्य सल्लागार मंडळ, कायदेविषयक सल्लागार, मार्गदर्शक तसेच सर्व 34 जिल्ह्यांचे जिल्हाध्यक्ष व जिल्हा सरचिटणीस यांची संपूर्ण संपर्क माहिती व पदनिहाय अधिकृत निर्देशिका.
               </p>
             </div>
-            <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold">
-              <span className="text-purple-700 group-hover:text-purple-900 inline-flex items-center gap-1">
+            <div className="pt-3 mt-4 border-t border-indigo-200/70 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold">
+              <span className="text-indigo-800 group-hover:text-indigo-950 inline-flex items-center gap-1">
                 <span>राज्य पदाधिकारी</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
               </span>
@@ -386,7 +389,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   setCurrentTab('district_leadership');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="text-sky-700 hover:text-sky-900 bg-sky-50 hover:bg-sky-100 px-2.5 py-1 rounded-lg border border-sky-200/80 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                className="text-sky-800 hover:text-sky-950 bg-sky-50 hover:bg-sky-100 px-2.5 py-1 rounded-lg border border-sky-200/90 inline-flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <span>जिल्हा पदाधिकारी</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -397,11 +400,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       </section>
 
       {/* Section 3: Core Mandate & Educational Quality */}
-      <section className="bg-white py-8 sm:py-12 border-y border-slate-200">
+      <section className="bg-gradient-to-b from-[#fafbfd] to-[#eff4fb] py-8 sm:py-12 border-y border-slate-200/90">
         <div className="max-w-[1240px] mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-            <div className="lg:col-span-5 space-y-3">
-              <span className="text-xs sm:text-sm uppercase tracking-widest font-bold text-amber-700">
+            <div className="lg:col-span-5 rounded-[24px] mhs-glossy-white p-5 sm:p-6 space-y-3">
+              <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-400/70 via-[#0e325c] to-amber-400/70" />
+              <span className="text-xs sm:text-sm uppercase tracking-widest font-bold text-amber-700 block">
                 आमचे ध्येय व कार्यप्रणाली
               </span>
               <h2 className="font-serifDevanagari text-xl sm:text-2xl font-extrabold text-[#0b1e36] leading-tight">
@@ -416,7 +420,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                     setCurrentTab('about');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="bg-[#0b1e36] hover:bg-[#132f52] text-white font-bold text-sm sm:text-base px-4 py-2.5 rounded-lg inline-flex items-center gap-2 transition-colors"
+                  className="bg-gradient-to-b from-[#113160] to-[#091e3e] hover:opacity-95 text-white font-bold text-sm sm:text-base px-4 py-2.5 rounded-xl inline-flex items-center gap-2 transition-all shadow-[0_6px_14px_-4px_rgba(9,36,63,0.45)] cursor-pointer mhs-btn-press"
                 >
                   <span>आमच्याबद्दल सविस्तर वाचा</span>
                   <ArrowRight className="w-4 h-4 text-amber-400" />
@@ -424,12 +428,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center font-bold mb-2 text-sm">
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-5 rounded-[22px] mhs-glossy-amber mhs-card-interactive">
+                <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60 mb-3" />
+                <div className="w-10 h-10 rounded-xl mhs-icon-amber text-white flex items-center justify-center font-mono font-extrabold mb-2.5 text-sm">
                   01
                 </div>
-                <h3 className="font-serifDevanagari font-bold text-lg sm:text-xl text-[#0b1e36]">
+                <h3 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-[#0b1e36]">
                   वेतन व सेवाशर्ती सुधारणा
                 </h3>
                 <p className="text-base text-slate-600 mt-1.5 leading-relaxed">
@@ -437,11 +442,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-900 flex items-center justify-center font-bold mb-2 text-sm">
+              <div className="p-5 rounded-[22px] mhs-glossy-sky mhs-card-interactive">
+                <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-sky-600/80 to-sky-300/60 mb-3" />
+                <div className="w-10 h-10 rounded-xl mhs-icon-navy text-[#f7c867] flex items-center justify-center font-mono font-extrabold mb-2.5 text-sm">
                   02
                 </div>
-                <h3 className="font-serifDevanagari font-bold text-lg sm:text-xl text-[#0b1e36]">
+                <h3 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-[#0b1e36]">
                   शैक्षणिक गुणवत्ता सक्षमीकरण
                 </h3>
                 <p className="text-base text-slate-600 mt-1.5 leading-relaxed">
@@ -449,11 +455,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-900 flex items-center justify-center font-bold mb-2 text-sm">
+              <div className="p-5 rounded-[22px] mhs-glossy-emerald mhs-card-interactive">
+                <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-emerald-300/60 via-emerald-600/80 to-emerald-300/60 mb-3" />
+                <div className="w-10 h-10 rounded-xl mhs-icon-emerald text-[#f7c867] flex items-center justify-center font-mono font-extrabold mb-2.5 text-sm">
                   03
                 </div>
-                <h3 className="font-serifDevanagari font-bold text-lg sm:text-xl text-[#0b1e36]">
+                <h3 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-[#0b1e36]">
                   कायदेशीर व प्रशासकीय संरक्षण
                 </h3>
                 <p className="text-base text-slate-600 mt-1.5 leading-relaxed">
@@ -461,11 +468,12 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="w-9 h-9 rounded-lg bg-purple-100 text-purple-900 flex items-center justify-center font-bold mb-2 text-sm">
+              <div className="p-5 rounded-[22px] mhs-glossy-indigo mhs-card-interactive">
+                <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-indigo-300/60 via-indigo-600/80 to-indigo-300/60 mb-3" />
+                <div className="w-10 h-10 rounded-xl mhs-icon-indigo text-[#f7c867] flex items-center justify-center font-mono font-extrabold mb-2.5 text-sm">
                   04
                 </div>
-                <h3 className="font-serifDevanagari font-bold text-lg sm:text-xl text-[#0b1e36]">
+                <h3 className="font-serifDevanagari font-extrabold text-lg sm:text-xl text-[#0b1e36]">
                   पारदर्शक व डिजिटल महासंघ
                 </h3>
                 <p className="text-base text-slate-600 mt-1.5 leading-relaxed">
@@ -606,14 +614,15 @@ function LatestUpdatesCarousel({ banners, setFullScreenPhoto }: { banners: Lates
       </div>
 
       <div
-        className="w-full bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-md overflow-hidden select-none"
+        className="w-full rounded-[24px] mhs-glossy-white overflow-hidden select-none"
         data-no-swipe={activeBanners.length > 1 ? 'true' : undefined}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
       >
         {/* वरचा भाग: दिनांक व शीर्षक (फोटोच्या वर - फोटोवर नाही) */}
-        <div className="px-4 sm:px-6 py-3 sm:py-3.5 bg-slate-50 border-b border-slate-200 space-y-1">
+        <div className="px-4 sm:px-6 py-3 sm:py-3.5 bg-gradient-to-r from-[#f8fbff] via-white to-[#fff9ee] border-b border-slate-200/80 space-y-1">
+          <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-400/70 via-[#0e325c] to-amber-400/70 mb-1" />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs sm:text-sm font-bold text-amber-800">
               ताज्या घडामोडी · {toEnglishDigits(current.date)}

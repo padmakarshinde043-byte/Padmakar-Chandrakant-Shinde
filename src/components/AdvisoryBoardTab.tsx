@@ -62,16 +62,18 @@ export const AdvisoryBoardTab: React.FC = () => {
   const dbMargdarshak = allLeaders.filter((l) => isMargdarshakLeader(l));
   const margdarshakList = dbMargdarshak.length > 0 ? dbMargdarshak : DEFAULT_MARGDARSHAK_SEED;
 
-  const renderPersonCard = (leader: Leader, coreTeamOnlyName = false) => (
+  const CAPSULE_CYCLE = ['mhs-glossy-sky', 'mhs-glossy-amber', 'mhs-glossy-emerald', 'mhs-glossy-indigo'] as const;
+
+  const renderPersonCard = (leader: Leader, coreTeamOnlyName = false, index = 0) => (
     <div
       key={(leader.id || leader.name) + (leader.region || '')}
-      className="bg-white rounded-xl border border-slate-200 hover:border-amber-400 shadow-2xs hover:shadow-md transition-all flex flex-col items-center p-3.5 text-center group overflow-hidden"
+      className={`${CAPSULE_CYCLE[index % CAPSULE_CYCLE.length]} mhs-card-interactive rounded-[22px] flex flex-col items-center p-3.5 text-center group overflow-hidden`}
     >
       <div
         className={
           coreTeamOnlyName
-            ? 'w-28 h-32 sm:w-36 sm:h-40 lg:w-40 lg:h-44 mx-auto bg-slate-100 flex items-center justify-center mb-2.5 rounded-lg overflow-hidden border border-slate-200 group-hover:border-amber-200 transition-colors relative shrink-0'
-            : 'w-full h-48 sm:h-60 lg:h-64 bg-slate-100 flex items-center justify-center mb-3 rounded-lg overflow-hidden border border-slate-200 group-hover:border-amber-200 transition-colors relative shrink-0'
+            ? 'w-28 h-32 sm:w-36 sm:h-40 lg:w-40 lg:h-44 mx-auto bg-slate-100 flex items-center justify-center mb-2.5 rounded-xl overflow-hidden border border-white ring-1 ring-slate-200/80 shadow-xs relative shrink-0'
+            : 'w-full h-48 sm:h-60 lg:h-64 bg-slate-100 flex items-center justify-center mb-3 rounded-xl overflow-hidden border border-white ring-1 ring-slate-200/80 shadow-xs relative shrink-0'
         }
       >
         {leader.photo ? (
@@ -112,7 +114,7 @@ export const AdvisoryBoardTab: React.FC = () => {
   );
 
   return (
-    <div className="bg-slate-50 pt-1.5 pb-6 text-slate-800">
+    <div className="bg-[#f3f6fb] pt-1.5 pb-8 text-slate-800">
       {/* Page Header */}
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6 mb-2.5">
         <div className="border-b border-[#102a43]/30 pb-2">
@@ -124,10 +126,10 @@ export const AdvisoryBoardTab: React.FC = () => {
 
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6 space-y-10">
         {/* १. वरचा विभाग: कायदेविषयक सल्लागार */}
-        <section className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="pb-4 mb-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-[#0b1e36] text-amber-400 flex items-center justify-center shrink-0">
+        <section className="mhs-glossy-white p-6 sm:p-8 rounded-[26px]">
+          <div className="pb-4 mb-6 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl mhs-icon-navy text-[#f7c867] flex items-center justify-center shrink-0">
                 <Scale className="w-5 h-5" />
               </div>
               <div>
@@ -146,7 +148,7 @@ export const AdvisoryBoardTab: React.FC = () => {
 
           {legalAdvisors.length > 0 ? (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-              {legalAdvisors.map((leader) => renderPersonCard(leader))}
+              {legalAdvisors.map((leader, idx) => renderPersonCard(leader, false, idx))}
             </div>
           ) : (
             <div className="py-10 text-center text-slate-500 text-sm sm:text-base bg-slate-50 rounded-xl border border-dashed border-slate-200">
@@ -156,10 +158,10 @@ export const AdvisoryBoardTab: React.FC = () => {
         </section>
 
         {/* 2. खालचा विभाग: राज्य कोअर टीम */}
-        <section className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="pb-4 mb-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+        <section className="mhs-glossy-white p-6 sm:p-8 rounded-[26px]">
+          <div className="pb-4 mb-6 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl mhs-icon-amber text-white flex items-center justify-center shrink-0">
                 <Compass className="w-5 h-5" />
               </div>
               <div>
@@ -177,7 +179,7 @@ export const AdvisoryBoardTab: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            {margdarshakList.map((leader) => renderPersonCard(leader, true))}
+            {margdarshakList.map((leader, idx) => renderPersonCard(leader, true, idx))}
           </div>
         </section>
       </div>

@@ -32,27 +32,36 @@ interface AboutTabProps {
 }
 
 export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
+  const CAPSULE_CYCLE = ['mhs-glossy-sky', 'mhs-glossy-amber', 'mhs-glossy-emerald', 'mhs-glossy-indigo'] as const;
+  const ACCENT_CYCLE = [
+    'from-sky-300/60 via-sky-600/80 to-sky-300/60',
+    'from-amber-300/60 via-amber-500/85 to-amber-300/60',
+    'from-emerald-300/60 via-emerald-600/80 to-emerald-300/60',
+    'from-indigo-300/60 via-indigo-600/80 to-indigo-300/60',
+  ] as const;
+  const ICON_CYCLE = ['mhs-icon-navy', 'mhs-icon-amber', 'mhs-icon-emerald', 'mhs-icon-indigo'] as const;
+
   const getBenefitIcon = (iconName: string) => {
     switch (iconName) {
       case 'Scale':
-        return <Scale className="w-5 h-5 text-amber-700" />;
+        return <Scale className="w-5 h-5 text-white" />;
       case 'GraduationCap':
-        return <GraduationCap className="w-5 h-5 text-amber-700" />;
+        return <GraduationCap className="w-5 h-5 text-white" />;
       case 'Users':
-        return <Users className="w-5 h-5 text-amber-700" />;
+        return <Users className="w-5 h-5 text-white" />;
       case 'Megaphone':
-        return <Megaphone className="w-5 h-5 text-amber-700" />;
+        return <Megaphone className="w-5 h-5 text-white" />;
       case 'FileText':
-        return <FileText className="w-5 h-5 text-amber-700" />;
+        return <FileText className="w-5 h-5 text-white" />;
       case 'Award':
-        return <Award className="w-5 h-5 text-amber-700" />;
+        return <Award className="w-5 h-5 text-white" />;
       default:
-        return <Target className="w-5 h-5 text-amber-700" />;
+        return <Target className="w-5 h-5 text-white" />;
     }
   };
 
   return (
-    <div className="bg-slate-50 pt-1.5 pb-6 text-slate-800">
+    <div className="bg-[#f3f6fb] pt-1.5 pb-8 text-slate-800">
       {/* Page Header */}
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6 mb-2.5">
         <div className="border-b border-slate-200/80 pb-2">
@@ -68,9 +77,10 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
         {/* ========================================================= */}
 
         {/* Section 1: Legal Registration & Mandate Card */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-8 shadow-xs">
+        <section className="mhs-glossy-white rounded-[26px] p-5 sm:p-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-7 space-y-3">
+              <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60" />
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-900 border border-amber-200 rounded-md text-xs sm:text-sm font-bold">
                 <ShieldCheck className="w-4 h-4 text-amber-700" />
                 <span>नोंदणीकृत श्रमिक संघ · नोंदणी क्रमांक: {ORG_DETAILS.registrationNo}</span>
@@ -161,8 +171,9 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
         </section>
 
         {/* Section 3: Cadres We Represent */}
-        <section className="bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="mb-5 pb-3 border-b border-slate-100">
+        <section className="mhs-glossy-white p-5 sm:p-7 rounded-[26px]">
+          <div className="mb-5 pb-3 border-b border-slate-200/70">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-[#0e325c] to-amber-400/70 mb-2" />
             <span className="text-xs sm:text-sm uppercase tracking-widest font-bold text-amber-700">
               संवर्ग व कार्यक्षेत्र
             </span>
@@ -172,8 +183,9 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
-              <h4 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] mb-2">
+            <div className="p-5 rounded-[22px] mhs-glossy-sky mhs-card-interactive">
+              <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-sky-600/80 to-sky-300/60 mb-3" />
+              <h4 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] mb-2">
                 1. केंद्रप्रमुख
               </h4>
               <p className="text-base text-slate-700 leading-relaxed">
@@ -181,8 +193,9 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
               </p>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
-              <h4 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] mb-2">
+            <div className="p-5 rounded-[22px] mhs-glossy-amber mhs-card-interactive">
+              <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60 mb-3" />
+              <h4 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] mb-2">
                 2. शिक्षण विस्तार अधिकारी
               </h4>
               <p className="text-base text-slate-700 leading-relaxed">
@@ -190,8 +203,9 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
               </p>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
-              <h4 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] mb-2">
+            <div className="p-5 rounded-[22px] mhs-glossy-emerald mhs-card-interactive">
+              <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-emerald-300/60 via-emerald-600/80 to-emerald-300/60 mb-3" />
+              <h4 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] mb-2">
                 3. शिक्षण प्रशासकीय व सल्लागार संवर्ग
               </h4>
               <p className="text-base text-slate-700 leading-relaxed">
@@ -212,16 +226,17 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {CORE_PRINCIPLES.map((principle, index) => (
               <div
                 key={index}
-                className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs hover:border-amber-500 transition-all"
+                className={`${CAPSULE_CYCLE[index % CAPSULE_CYCLE.length]} mhs-card-interactive p-5 rounded-[22px]`}
               >
-                <span className="text-xs sm:text-sm font-mono font-bold text-amber-700 block mb-1">
+                <div className={`w-10 h-0.5 rounded-full bg-gradient-to-r ${ACCENT_CYCLE[index % ACCENT_CYCLE.length]} mb-3`} />
+                <span className="text-xs sm:text-sm font-mono font-bold text-amber-800 block mb-1">
                   तत्त्व #{index + 1}
                 </span>
-                <h4 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] mb-2">
+                <h4 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] mb-2">
                   {principle.title}
                 </h4>
                 <p className="text-base text-slate-700 leading-relaxed">
@@ -299,8 +314,9 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
         </section>
 
         {/* Section 6: Action Plan (वार्षिक कृती आराखडा) */}
-        <section className="bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="mb-5 pb-3 border-b border-slate-100">
+        <section className="mhs-glossy-white p-5 sm:p-7 rounded-[26px]">
+          <div className="mb-5 pb-3 border-b border-slate-200/70">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60 mb-2" />
             <span className="text-xs sm:text-sm uppercase tracking-widest font-bold text-amber-700">
               टप्प्याटप्प्याने वाटचाल
             </span>
@@ -309,14 +325,18 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
             {ACTION_PLAN.map((plan, idx) => (
-              <div key={idx} className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
+              <div
+                key={idx}
+                className={`${CAPSULE_CYCLE[idx % CAPSULE_CYCLE.length]} mhs-card-interactive p-5 rounded-[22px] flex flex-col justify-between`}
+              >
                 <div>
+                  <div className={`w-10 h-0.5 rounded-full bg-gradient-to-r ${ACCENT_CYCLE[idx % ACCENT_CYCLE.length]} mb-3`} />
                   <span className="text-xs sm:text-sm font-mono font-bold text-amber-800 block mb-1">
                     टप्पा #{plan.step}
                   </span>
-                  <h4 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] mb-2">
+                  <h4 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] mb-2">
                     {plan.phase}
                   </h4>
                   <p className="text-base text-slate-700 leading-relaxed mb-3">
@@ -324,9 +344,9 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
                   </p>
                 </div>
 
-                <div className="pt-2.5 border-t border-slate-200 flex flex-wrap gap-1.5">
+                <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap gap-1.5">
                   {plan.badges.map((b, bIdx) => (
-                    <span key={bIdx} className="text-xs sm:text-sm bg-white border border-slate-200 text-slate-700 px-2 py-0.5 rounded font-medium">
+                    <span key={bIdx} className="text-xs sm:text-sm bg-white/85 border border-slate-200/90 text-slate-700 px-2.5 py-0.5 rounded-md font-medium shadow-2xs">
                       {b}
                     </span>
                   ))}
@@ -347,16 +367,17 @@ export const AboutTab: React.FC<AboutTabProps> = ({ setCurrentTab }) => {
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {MEMBER_BENEFITS.map((benefit, idx) => (
               <div
                 key={idx}
-                className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs hover:border-amber-500 transition-all"
+                className={`${CAPSULE_CYCLE[idx % CAPSULE_CYCLE.length]} mhs-card-interactive p-5 rounded-[22px]`}
               >
-                <div className="w-10 h-10 rounded-lg bg-amber-50 flex items-center justify-center mb-2.5">
+                <div className={`w-10 h-0.5 rounded-full bg-gradient-to-r ${ACCENT_CYCLE[idx % ACCENT_CYCLE.length]} mb-3`} />
+                <div className={`w-11 h-11 rounded-2xl ${ICON_CYCLE[idx % ICON_CYCLE.length]} flex items-center justify-center mb-3`}>
                   {getBenefitIcon(benefit.icon)}
                 </div>
-                <h4 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#0b1e36] mb-1.5">
+                <h4 className="font-serifDevanagari text-lg sm:text-xl font-extrabold text-[#0b1e36] mb-1.5">
                   {benefit.title}
                 </h4>
                 <p className="text-base text-slate-700 leading-relaxed">

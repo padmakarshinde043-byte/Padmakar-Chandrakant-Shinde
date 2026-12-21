@@ -267,7 +267,7 @@ export const RegisteredMembersDirectory: React.FC<RegisteredMembersDirectoryProp
   const displayedFilteredCount = hasActiveFilter ? filteredMembers.length : displayedTotalCount;
 
   return (
-    <div className="bg-white rounded-md border border-slate-300 overflow-hidden mb-8">
+    <div className="mhs-glossy-white rounded-[22px] overflow-hidden mb-8">
       {/* Institutional Header Bar */}
       <div className="bg-[#193568] text-white px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-[#efb24b]">
         <div className="flex items-center gap-2.5">

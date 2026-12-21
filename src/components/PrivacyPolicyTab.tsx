@@ -5,9 +5,10 @@ export const PrivacyPolicyTab: React.FC = () => {
   return (
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 animate-fadeIn">
       {/* Title Header */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-3">
+      <div className="mhs-glossy-white rounded-[26px] p-6 sm:p-8 space-y-3">
+        <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60" />
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-amber-100 flex items-center justify-center text-amber-800 shrink-0">
+          <div className="w-12 h-12 rounded-2xl mhs-icon-amber flex items-center justify-center text-white shrink-0">
             <ShieldCheck className="w-7 h-7" />
           </div>
           <div>
@@ -24,7 +25,7 @@ export const PrivacyPolicyTab: React.FC = () => {
         </p>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6 text-slate-700 text-sm sm:text-base leading-relaxed">
+      <div className="mhs-glossy-white rounded-[26px] p-6 sm:p-8 space-y-6 text-slate-700 text-sm sm:text-base leading-relaxed">
         <p className="font-medium">
           महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ (<a href="https://mahasangh.in" className="text-amber-700 underline font-semibold">https://mahasangh.in</a>) या अधिकृत पोर्टल आणि मोबाईल ॲपवर आपले स्वागत आहे. आपल्या वैयक्तिक माहितीच्या सुरक्षिततेचा आणि डिजिटल साहित्याच्या अधिकारांचा आम्ही पूर्ण आदर करतो.
         </p>
@@ -84,22 +85,25 @@ export const PrivacyPolicyTab: React.FC = () => {
             या संकेतस्थळावरील सर्व मजकूर, लोगो, परिपत्रके, छायाचित्रे आणि डिजिटल साहित्य हे 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ' यांच्या मालकीचे असून ते कॉपीराइट कायद्यानुसार संरक्षित आहे.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+            <div className="mhs-glossy-sky mhs-card-interactive p-4 rounded-[20px] space-y-1.5">
+              <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-sky-600/80 to-sky-300/60 mb-1" />
               <span className="font-bold text-[#0b1e36] block text-xs uppercase tracking-wider text-amber-800">● वापराची मर्यादा</span>
               <p className="text-xs sm:text-sm text-slate-600">
                 या संकेतस्थळावरील माहिती केवळ केंद्रप्रमुख, अधिकारी, शिक्षक आणि शैक्षणिक संदर्भासाठी माहितीच्या उद्देशाने वापरता येईल.
               </p>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1.5">
+            <div className="mhs-glossy-amber mhs-card-interactive p-4 rounded-[20px] space-y-1.5">
+              <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60 mb-1" />
               <span className="font-bold text-[#0b1e36] block text-xs uppercase tracking-wider text-amber-800">● पुनर्वापर मनाई</span>
               <p className="text-xs sm:text-sm text-slate-600">
                 महासंघाच्या पूर्वपरवानगीशिवाय या संकेतस्थळावरील कोणताही मजकूर, लोगो किंवा डेटा व्यावसायिक कारणांसाठी कॉपी करणे, विकृत करणे अथवा पुनरुत्पादित करण्यास सक्त मनाई आहे.
               </p>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-1.5">
+            <div className="mhs-glossy-emerald mhs-card-interactive p-4 rounded-[20px] space-y-1.5">
+              <div className="w-10 h-0.5 rounded-full bg-gradient-to-r from-emerald-300/60 via-emerald-600/80 to-emerald-300/60 mb-1" />
               <span className="font-bold text-[#0b1e36] block text-xs uppercase tracking-wider text-amber-800">● अधिकृतता</span>
               <p className="text-xs sm:text-sm text-slate-600">
                 संकेतस्थळावर प्रसिद्ध करण्यात आलेली परिपत्रके व सूचना संबंधित शासकीय विभागाच्या मूळ आदेशांशी सुसंगत असतील; कोणत्याही कायदेशीर बाबींसाठी मूळ शासकीय राजपत्राचा/परिपत्रकाचा आधार घ्यावा.

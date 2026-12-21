@@ -224,3 +224,70 @@ h1, h2, h3, .serif-marathi {
 .admin-sidebar-scroll:hover::-webkit-scrollbar-thumb {
   background-color: rgba(239, 178, 75, 0.65);
 }
+
+/* Lightweight zero-blur glossy shadowed capsule surfaces & icon squares */
+.mhs-glossy-white {
+  background: linear-gradient(180deg, #ffffff 0%, #fcfdff 54%, #f3f7fc 100%);
+  border: 1px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #d7e2f0,
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 10px 26px -12px rgba(15, 35, 66, 0.14);
+}
+
+.mhs-glossy-sky {
+  background: linear-gradient(180deg, #ffffff 0%, #f9fcff 54%, #edf4fd 100%);
+  border: 1px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #c8d8ee,
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 10px 26px -12px rgba(15, 35, 66, 0.16);
+}
+
+.mhs-glossy-amber {
+  background: linear-gradient(180deg, #ffffff 0%, #fffdf7 54%, #fbf2df 100%);
+  border: 1px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #e6d3ad,
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 10px 26px -12px rgba(130, 85, 15, 0.16);
+}
+
+.mhs-glossy-emerald {
+  background: linear-gradient(180deg, #ffffff 0%, #f7fdf9 54%, #e9f6ef 100%);
+  border: 1px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #bee0cf,
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 10px 26px -12px rgba(20, 90, 55, 0.16);
+}
+
+.mhs-glossy-indigo {
+  background: linear-gradient(180deg, #ffffff 0%, #faf9ff 54%, #efecfc 100%);
+  border: 1px solid #ffffff;
+  box-shadow:
+    0 0 0 1px #d2cae9,
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 10px 26px -12px rgba(67, 56, 132, 0.16);
+}
+
+.mhs-icon-navy {
+  background: linear-gradient(135deg, #0e325c 0%, #1a4c87 100%);
+  box-shadow: 0 6px 14px -4px rgba(9, 36, 63, 0.4);
+}
+
+.mhs-icon-amber {
+  background: linear-gradient(135deg, #d98718 0%, #a95b09 100%);
+  box-shadow: 0 6px 14px -4px rgba(180, 95, 10, 0.4);
+}
+
+.mhs-icon-emerald {
+  background: linear-gradient(135deg, #146c43 0%, #0d4d2f 100%);
+  box-shadow: 0 6px 14px -4px rgba(18, 95, 58, 0.4);
+}
+
+.mhs-icon-indigo {
+  background: linear-gradient(135deg, #4338ca 0%, #2e248f 100%);
+  box-shadow: 0 6px 14px -4px rgba(55, 48, 163, 0.4);
+}
+

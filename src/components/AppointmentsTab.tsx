@@ -2012,7 +2012,7 @@ export const AppointmentsTab: React.FC = () => {
         {/* VIEW 1: पदाधिकारी सूची (सार्वजनिक यादी - ONLY NAMES, NO LETTERS, NO WA) */}
         {/* ========================================================================= */}
         {activeSubTab === 'directory' && (
-          <div className="bg-white rounded-md border border-slate-300 overflow-hidden">
+          <div className="mhs-glossy-white rounded-[22px] overflow-hidden">
             {/* Institutional Header */}
             <div className="bg-[#193568] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-[#efb24b]">
               <div className="flex items-center gap-2.5">
@@ -2069,16 +2069,12 @@ export const AppointmentsTab: React.FC = () => {
                     return (
                       <article
                         key={m.id}
-                        className={`relative overflow-hidden rounded-3xl ${tint.surface} border ${tint.border} ring-1 ring-inset ${tint.ring} backdrop-blur-md p-4 sm:p-5 shadow-[0_10px_28px_-10px_rgba(14,116,144,0.16),inset_0_1px_1px_rgba(255,255,255,0.95)] hover:shadow-[0_14px_34px_-10px_rgba(14,116,144,0.22),inset_0_1px_1px_rgba(255,255,255,1)] transition-all duration-200 hover:-translate-y-0.5`}
+                        className={`relative overflow-hidden rounded-3xl ${tint.surface} border ${tint.border} ring-1 ring-inset ${tint.ring} p-4 sm:p-5 shadow-[0_10px_28px_-10px_rgba(14,116,144,0.16),inset_0_1px_1px_rgba(255,255,255,0.95)] hover:shadow-[0_14px_34px_-10px_rgba(14,116,144,0.22),inset_0_1px_1px_rgba(255,255,255,1)] transition-all duration-200 hover:-translate-y-0.5`}
                       >
                         {/* Soft glassy specular highlight & gentle ambient sheen */}
                         <div
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/85 via-white/35 to-transparent rounded-t-3xl"
-                        />
-                        <div
-                          aria-hidden="true"
-                          className={`pointer-events-none absolute -right-8 -top-8 w-28 h-28 rounded-full ${tint.orb} blur-xl`}
                         />
 
                         <div className="relative z-10 flex items-center gap-4 sm:gap-5">
@@ -2141,7 +2137,7 @@ export const AppointmentsTab: React.FC = () => {
         {/* VIEW 2: जिल्हा पदाधिकारी व्यवस्थापन (DISTRICT MANAGEMENT) */}
         {/* ========================================================================= */}
         {activeSubTab === 'manage' && (
-          <div className="bg-white rounded-md border border-slate-300 overflow-hidden">
+          <div className="mhs-glossy-white rounded-[22px] overflow-hidden">
             {/* Top Management Header Bar */}
             <div className="bg-[#193568] text-white px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-[#efb24b]">
               <div>

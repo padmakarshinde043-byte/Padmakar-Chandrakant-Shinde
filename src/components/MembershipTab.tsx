@@ -1168,7 +1168,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
     <div className="bg-[#f5f7fa] pt-1.5 pb-6">
       <div className="max-w-[1000px] mx-auto px-4">
         {/* Institutional Page Masthead & Standard Portal Navigation Tabs */}
-        <div className="bg-white border border-slate-300 border-t-4 border-t-[#193568] rounded-md mb-2.5 overflow-hidden">
+        <div className="mhs-glossy-white border-t-4 border-t-[#193568] rounded-[22px] mb-3 overflow-hidden">
           <div className="px-4 py-2.5 sm:px-6 sm:py-3">
             <h1 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-[#193568] leading-snug">
               सदस्यत्व नोंदणी व अधिकृत सभासद यादी
@@ -1250,7 +1250,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
         {/* 2. अर्जाची स्थिती तपासा (ठळक व सहज नजरेत भरणारा विभाग — पानाच्या #193568 निळ्या व सुवर्ण रंगसंगतीशी सुसंगत) */}
         <div
           ref={trackSectionRef}
-          className="scroll-mt-24 bg-white rounded-lg border-2 border-[#193568] shadow-md mb-8 overflow-hidden"
+          className="scroll-mt-24 mhs-glossy-white rounded-[22px] border-2 border-[#193568] shadow-[0_12px_28px_-12px_rgba(25,53,104,0.22)] mb-8 overflow-hidden"
         >
           <div className="bg-gradient-to-r from-[#193568] to-[#11254a] border-b-2 border-amber-400 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-3">
@@ -1603,7 +1603,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
         <section
           ref={correctionSectionRef}
           aria-labelledby="member-correction-heading"
-          className="scroll-mt-24 bg-white rounded-lg border-2 border-[#193568] shadow-md mb-8 overflow-hidden"
+          className="scroll-mt-24 mhs-glossy-white rounded-[22px] border-2 border-[#193568] shadow-[0_12px_28px_-12px_rgba(25,53,104,0.22)] mb-8 overflow-hidden"
         >
           <div className="bg-gradient-to-r from-[#193568] to-[#11254a] border-b-2 border-amber-400 px-5 py-4 flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-amber-400/15 border border-amber-400/40 flex items-center justify-center shrink-0">
@@ -1700,7 +1700,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
         </section>
 
         {/* 3. नवीन सदस्यत्व नोंदणी अर्ज Header */}
-        <div ref={formSectionRef} className="bg-white border border-slate-300 border-t-4 border-t-[#df6b16] rounded-md p-4 sm:p-5 mb-5">
+        <div ref={formSectionRef} className="mhs-glossy-white border-t-4 border-t-[#df6b16] rounded-[22px] p-5 sm:p-6 mb-5">
           <h2 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-[#193568]">
             नवीन आजीवन सदस्यत्व नोंदणी अर्ज
           </h2>
@@ -1719,8 +1719,9 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           )}
 
           {/* Section 1: Personal Details & Passport Photo Upload with Live Preview */}
-          <div className="bg-white rounded-md border border-slate-300 p-5 sm:p-6 space-y-4">
-            <h2 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#193568] pb-2.5 border-b border-slate-200">
+          <div className="mhs-glossy-white rounded-[22px] p-5 sm:p-6 space-y-4">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-[#193568] to-sky-300/60" />
+            <h2 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#193568] pb-2.5 border-b border-slate-200/80">
               १. वैयक्तिक माहिती व पासपोर्ट फोटो
             </h2>
 
@@ -2106,8 +2107,9 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           </div>
 
           {/* Section 2: Educational & Professional Qualifications */}
-          <div className="bg-white rounded-md border border-slate-300 p-5 sm:p-6 space-y-4">
-            <h2 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#193568] pb-2.5 border-b border-slate-200">
+          <div className="mhs-glossy-white rounded-[22px] p-5 sm:p-6 space-y-4">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-amber-500/85 to-amber-300/60" />
+            <h2 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#193568] pb-2.5 border-b border-slate-200/80">
               २. शैक्षणिक व व्यावसायिक माहिती
             </h2>
 
@@ -2181,8 +2183,9 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           </div>
 
           {/* Section 3: Membership Fee & Consolidated Official Support Notice */}
-          <div className="bg-white rounded-md border border-slate-300 p-5 sm:p-6 space-y-4">
-            <h2 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#193568] pb-2.5 border-b border-slate-200">
+          <div className="mhs-glossy-white rounded-[22px] p-5 sm:p-6 space-y-4">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-emerald-300/60 via-emerald-600/80 to-emerald-300/60" />
+            <h2 className="font-serifDevanagari text-lg sm:text-xl font-bold text-[#193568] pb-2.5 border-b border-slate-200/80">
               ३. सदस्यत्व शुल्क तपशील व पेमेंट सूचना
             </h2>
 
@@ -2241,8 +2244,9 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           </div>
 
           {/* Terms & Conditions (सदस्यत्वाचे नियम व अटी) */}
-          <div className="bg-slate-50 border border-slate-300 rounded-md p-4 sm:p-5 space-y-2 text-sm sm:text-base text-slate-800 shadow-xs">
-            <h3 className="font-serifDevanagari text-base sm:text-lg font-bold text-[#193568] pb-2 border-b border-slate-200 flex items-center gap-2">
+          <div className="mhs-glossy-white rounded-[22px] p-5 sm:p-6 space-y-2.5 text-sm sm:text-base text-slate-800">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-sky-300/60 via-[#193568] to-amber-400/70" />
+            <h3 className="font-serifDevanagari text-base sm:text-lg font-bold text-[#193568] pb-2 border-b border-slate-200/80 flex items-center gap-2">
               <span>सदस्यत्वाचे नियम व अटी (Terms & Conditions)</span>
             </h3>
             <ol className="list-decimal pl-5 space-y-2 text-slate-700 leading-relaxed">
@@ -2256,16 +2260,16 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
                 <strong>शुल्क व परतावा धोरण:</strong> आजीवन सदस्यत्व (₹100), वार्षिक वर्गणी (₹120) आणि पेमेंट गेटवे चार्ज (₹6.00) असे एकूण ₹226.00/- शुल्क Razorpay द्वारे भरणे आवश्यक आहे. एकदा भरलेले शुल्क कोणत्याही कारणास्तव परत (Non-Refundable) मिळणार नाही.
               </li>
               <li>
-                <strong>शिस्त व नियमांतील बदल:</strong> प्रत्येक सदस्याने महासंघाची घटना व निर्णय पाळणे बंधनकारक राहील. या नियम व अटींमध्ये बदल करण्याचा अंतिम अधिकार राज्य कार्यकारिणीकडे राखीव असेल.
+                <strong>शिस्त व नियमांतील बदल:</strong> प्रत्येक सदस्याने महासंघाची घटना व निर्णय पाळणे बंधनकारक राहील. या नियम व अटींमध्ये बदल करण्याचा अंतिम अधिकार राज्य कार्यकारिणीकडे राहीव असेल.
               </li>
             </ol>
           </div>
 
           {/* Section 4: Mandatory Applicant Declaration */}
-          <div className={`rounded-md border p-4 sm:p-5 transition-colors ${
+          <div className={`rounded-[22px] p-5 sm:p-6 transition-colors ${
             declarationAccepted
-              ? 'bg-emerald-50/40 border-emerald-400'
-              : 'bg-white border-slate-300'
+              ? 'mhs-glossy-emerald border border-emerald-400'
+              : 'mhs-glossy-white'
           }`}>
             <label className="flex items-start gap-3 cursor-pointer select-none">
               <input
@@ -2314,7 +2318,7 @@ export const MembershipTab: React.FC<MembershipTabProps> = ({
           )}
 
           {/* Submit Button Section */}
-          <div className="bg-white rounded-md border border-slate-300 p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="mhs-glossy-white rounded-[22px] p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="text-sm sm:text-base text-slate-600 max-w-md space-y-1.5 leading-relaxed">
               {formAlert && (
                 <div className="text-sm font-semibold text-rose-700 bg-rose-50 p-2.5 rounded-md border border-rose-200 flex items-center gap-1.5">

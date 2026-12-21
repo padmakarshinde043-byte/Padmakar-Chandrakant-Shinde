@@ -122,7 +122,7 @@ export const ContactTab: React.FC<ContactTabProps> = ({ onSaveContact }) => {
   };
 
   return (
-    <div className="bg-slate-50 pt-3 pb-8 sm:pt-4 sm:pb-10 text-slate-800">
+    <div className="bg-[#f3f6fb] pt-3 pb-8 sm:pt-4 sm:pb-10 text-slate-800">
       {/* Page Header */}
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6 mb-4">
         <div className="border-b border-slate-200 pb-3">
@@ -196,7 +196,8 @@ export const ContactTab: React.FC<ContactTabProps> = ({ onSaveContact }) => {
           </div>
 
           {/* Right Column: Direct Message / Suggestion Form */}
-          <div className="lg:col-span-7 bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-sm">
+          <div className="lg:col-span-7 mhs-glossy-white p-5 sm:p-7 rounded-[26px]">
+            <div className="w-12 h-0.5 rounded-full bg-gradient-to-r from-amber-300/60 via-[#0e325c] to-amber-400/70 mb-3" />
             <h2 className="font-serifDevanagari text-xl sm:text-2xl font-bold text-[#0b1e36] mb-1.5">
               आपला संदेश किंवा प्रश्न पाठवा
             </h2>
@@ -400,8 +401,6 @@ export const ContactTab: React.FC<ContactTabProps> = ({ onSaveContact }) => {
         {/* Website Information Manager (संकेतस्थळ माहिती व्यवस्थापक - संपर्क फॉर्म नंतर व फुटर च्या वर) */}
         <div className="mt-8 pt-6 border-t border-slate-200">
           <div className="bg-gradient-to-br from-[#152f59] via-[#193568] to-[#1c3b70] text-white rounded-2xl p-5 sm:p-7 border border-slate-700/80 shadow-xl relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-
             <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
               {/* Left Column: Context & Official Notice */}
               <div className="lg:col-span-7 space-y-2.5">
@@ -421,7 +420,7 @@ export const ContactTab: React.FC<ContactTabProps> = ({ onSaveContact }) => {
 
               {/* Right Column: Manager Details Official Card */}
               <div className="lg:col-span-5">
-                <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-4 sm:p-5 space-y-3 shadow-inner">
+                <div className="bg-[#10254a]/90 border border-white/15 rounded-xl p-4 sm:p-5 space-y-3 shadow-inner">
                   <div className="space-y-2 text-sm sm:text-base">
                     <div className="flex items-start gap-2">
                       <span className="text-slate-400 font-semibold min-w-[70px]">नाव :</span>

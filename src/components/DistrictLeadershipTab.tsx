@@ -170,20 +170,16 @@ const DistrictCard: React.FC<DistrictCardProps> = React.memo(({ row, theme }) =>
 
   return (
     <article
-      className={`relative rounded-3xl border backdrop-blur-xs p-4 sm:p-4.5 overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl ${theme.card}`}
+      className={`relative rounded-3xl border p-4 sm:p-4.5 overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl ${theme.card}`}
     >
       {/* Glossy specular top highlight */}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b ${theme.glossTop} opacity-80`}
-      />
-      {/* Soft ambient gloss orb */}
-      <div
-        className={`pointer-events-none -right-8 -bottom-8 w-28 h-28 rounded-full blur-2xl absolute ${theme.glowOrb}`}
+        className={`pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b ${theme.glossTop} opacity-85`}
       />
 
       {/* Top District Header Banner */}
       <div
-        className={`relative z-10 flex items-center justify-center gap-2 px-3 py-2 rounded-2xl border backdrop-blur-sm mb-3.5 shadow-inner ${theme.headerBg}`}
+        className={`relative z-10 flex items-center justify-center gap-2 px-3 py-2 rounded-2xl border mb-3.5 shadow-inner ${theme.headerBg}`}
       >
         <MapPin className={`w-4 h-4 shrink-0 ${theme.pinColor}`} />
         <h2 className="font-serifDevanagari text-base sm:text-lg font-extrabold tracking-tight text-center leading-snug">
@@ -195,7 +191,7 @@ const DistrictCard: React.FC<DistrictCardProps> = React.memo(({ row, theme }) =>
       <div className="relative z-10 grid grid-cols-2 gap-3 items-stretch">
         {/* Left Slot: जिल्हाध्यक्ष */}
         <div
-          className={`rounded-2xl border p-2.5 flex flex-col items-center text-center shadow-sm backdrop-blur-sm ${theme.slotBg}`}
+          className={`rounded-2xl border p-2.5 flex flex-col items-center text-center shadow-sm ${theme.slotBg}`}
         >
           <div
             className={`w-full aspect-[4/4.5] rounded-xl overflow-hidden bg-slate-100 mb-2.5 flex items-center justify-center shrink-0 ${theme.photoRing}`}
@@ -231,7 +227,7 @@ const DistrictCard: React.FC<DistrictCardProps> = React.memo(({ row, theme }) =>
 
         {/* Right Slot: जिल्हा सरचिटणीस */}
         <div
-          className={`rounded-2xl border p-2.5 flex flex-col items-center text-center shadow-sm backdrop-blur-sm ${theme.slotBg}`}
+          className={`rounded-2xl border p-2.5 flex flex-col items-center text-center shadow-sm ${theme.slotBg}`}
         >
           <div
             className={`w-full aspect-[4/4.5] rounded-xl overflow-hidden bg-slate-100 mb-2.5 flex items-center justify-center shrink-0 ${theme.photoRing}`}
@@ -506,7 +502,7 @@ export const DistrictLeadershipTab: React.FC<DistrictLeadershipTabProps> = ({ se
 
       <div className="max-w-[1240px] mx-auto px-4 sm:px-6">
         {/* Count Strip */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 bg-white/85 backdrop-blur-sm border border-slate-200 rounded-2xl px-4 py-3 shadow-sm">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 mhs-glossy-white rounded-2xl px-4 py-3">
           <div className="flex items-center gap-2 text-sm sm:text-base font-bold text-[#0b1e36]">
             <Users className="w-4 h-4 text-amber-600 shrink-0" />
             <span>जिल्हाध्यक्ष व जिल्हा सरचिटणीस कार्यकारिणी</span>
@@ -517,7 +513,7 @@ export const DistrictLeadershipTab: React.FC<DistrictLeadershipTabProps> = ({ se
         </div>
 
         {filteredRows.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center text-slate-500 shadow-sm">
+          <div className="mhs-glossy-white rounded-[26px] p-12 text-center text-slate-500">
             कोणताही जिल्हा किंवा पदाधिकारी आढळला नाही.
           </div>
         ) : (

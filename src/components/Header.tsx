@@ -72,7 +72,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onPre
   }, [currentTab]);
 
   return (
-    <header className="sticky top-0 z-50 bg-white/98 backdrop-blur-md border-b border-slate-200/90 shadow-sm">
+    <header className="sticky top-0 z-50 bg-gradient-to-b from-white via-[#ffffff] to-[#f7fafe] border-b border-slate-200/90 shadow-[0_8px_22px_-10px_rgba(9,36,63,0.2)]">
       {/* 1. Main Header Strip (सब मेनूच्या वरील मुख्य पट्टी) */}
       <div className="max-w-[1240px] mx-auto px-2 sm:px-6 py-2 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-4">
         {/* Left: Official Organization Emblem Logo */}
