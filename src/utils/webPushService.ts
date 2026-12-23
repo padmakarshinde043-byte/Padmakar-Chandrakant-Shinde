@@ -331,7 +331,9 @@ export async function sendPushBroadcast(params: {
   webpush.setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
 
   const subscriptions = await loadPushSubscriptions();
+  const notificationId = `push-${Date.now()}`;
   const payload = JSON.stringify({
+    id: notificationId,
     title,
     body,
     url,
@@ -379,7 +381,7 @@ export async function sendPushBroadcast(params: {
   }
 
   const logEntry: PushBroadcastLogItem = {
-    id: `push-${Date.now()}`,
+    id: notificationId,
     title,
     body,
     url,

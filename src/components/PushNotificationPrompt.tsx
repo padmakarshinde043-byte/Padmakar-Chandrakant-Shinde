@@ -3,13 +3,12 @@ import { Bell, BellRing, CheckCheck, Clock, ExternalLink, RefreshCw, X } from 'l
 import {
   isPushSupported,
   getPushPermissionState,
-  subscribeToPushNotifications,
+  shouldAutoSyncPushPermission,
   syncPushSubscriptionIfGranted,
   fetchPublicPushNotifications,
   PublicPushNotification,
 } from '../utils/pushClient';
 
-const ONETIME_PERMISSION_ASKED_KEY = 'mhs_push_onetime_asked_v1';
 const READ_NOTIFICATION_IDS_KEY = 'mhs_push_read_ids_v1';
 const MAX_STORED_READ_IDS = 200;
 
@@ -82,6 +81,7 @@ interface HeaderPushBellButtonProps {
  * Top-right Header Notification Center:
  * Displays all sent Mahasangh notifications with Read (उघडलेले) and Unread (न उघडलेले)
  * badges, unread count indicator on the bell, filter tabs, and tap-to-open navigation.
+ * Contains NO push permission on/off toggle.
  */
 export const HeaderPushBellButton: React.FC<HeaderPushBellButtonProps> = ({ onNavigatePath }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -118,13 +118,24 @@ export const HeaderPushBellButton: React.FC<HeaderPushBellButtonProps> = ({ onNa
     const onRefreshEvent = () => {
       loadInbox(false);
     };
+    const onServiceWorkerMessage = (event: MessageEvent) => {
+      if (event?.data?.type === 'MAHASANGH_PUSH_RECEIVED') {
+        loadInbox(false);
+      }
+    };
 
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('mahasangh_push_inbox_refresh', onRefreshEvent);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onServiceWorkerMessage);
+    }
     return () => {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('mahasangh_push_inbox_refresh', onRefreshEvent);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onServiceWorkerMessage);
+      }
     };
   }, [loadInbox]);
 
@@ -462,140 +473,63 @@ interface PushNotificationPromptProps {
 }
 
 /**
- * One-Time Notification Permission Flow:
- * - If permission is already granted (e.g., via Android 13+ TWA app install permission),
- *   silently registers & syncs the push subscription in the background.
- * - Otherwise, asks for permission strictly ONCE on first app launch and records
- *   `mhs_push_onetime_asked_v1` so it never repeats.
+ * Silent Background Push Subscription Sync (Zero Website Popup UI):
+ * - Relies on Android Play Store TWA Notification Delegation / POST_NOTIFICATIONS
+ *   permission granted at OS/app level.
+ * - Never renders any website permission popup modal.
+ * - Silently listens on mount, window focus, visibilitychange, and Permissions API
+ *   change events so the moment Android/OS notification permission becomes 'granted',
+ *   the Web Push subscription is automatically registered with the backend.
  */
 export const PushNotificationPrompt: React.FC<PushNotificationPromptProps> = ({ disabled = false }) => {
-  const [visible, setVisible] = useState(false);
-  const [isSubscribing, setIsSubscribing] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
   useEffect(() => {
     if (disabled || !isPushSupported()) return;
 
-    const perm = getPushPermissionState();
+    let isSyncing = false;
+    let permStatus: PermissionStatus | null = null;
 
-    // If already granted (e.g., on TWA install or previous grant), sync silently without UI
-    if (perm === 'granted') {
-      try {
-        localStorage.setItem(ONETIME_PERMISSION_ASKED_KEY, '1');
-      } catch {}
-      syncPushSubscriptionIfGranted().catch(() => {});
-      return;
-    }
+    const trySilentSync = () => {
+      if (isSyncing) return;
+      if (!shouldAutoSyncPushPermission(getPushPermissionState())) return;
+      isSyncing = true;
+      syncPushSubscriptionIfGranted()
+        .catch(() => false)
+        .finally(() => {
+          isSyncing = false;
+        });
+    };
 
-    // If explicitly blocked/denied, mark asked and never prompt
-    if (perm === 'denied') {
-      try {
-        localStorage.setItem(ONETIME_PERMISSION_ASKED_KEY, '1');
-      } catch {}
-      return;
-    }
+    trySilentSync();
 
-    // Strictly one-time check: if already prompted once, never prompt again
-    try {
-      if (localStorage.getItem(ONETIME_PERMISSION_ASKED_KEY) === '1') {
-        return;
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        trySilentSync();
       }
-    } catch {}
+    };
 
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (!cancelled && getPushPermissionState() === 'default') {
-        setVisible(true);
-      }
-    }, 1200);
+    window.addEventListener('focus', trySilentSync);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'notifications' as PermissionName })
+        .then((status) => {
+          permStatus = status;
+          permStatus.onchange = () => {
+            trySilentSync();
+          };
+        })
+        .catch(() => {});
+    }
 
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      window.removeEventListener('focus', trySilentSync);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      if (permStatus) {
+        permStatus.onchange = null;
+      }
     };
   }, [disabled]);
 
-  if (!visible || disabled) return null;
-
-  const markAskedOnce = () => {
-    try {
-      localStorage.setItem(ONETIME_PERMISSION_ASKED_KEY, '1');
-    } catch {}
-  };
-
-  const handleDeclineOnce = () => {
-    markAskedOnce();
-    setVisible(false);
-  };
-
-  const handleAllowOnce = async () => {
-    setIsSubscribing(true);
-    setFeedback(null);
-    markAskedOnce();
-    const result = await subscribeToPushNotifications();
-    setIsSubscribing(false);
-    if (result.ok) {
-      setVisible(false);
-    } else {
-      setFeedback(result.reason || 'परवानगी मिळाली नाही.');
-      window.setTimeout(() => setVisible(false), 2600);
-    }
-  };
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="नोटिफिकेशन एकवेळ परवानगी"
-      className="fixed inset-0 z-[95] bg-[#0b1e36]/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4"
-    >
-      <div className="w-full max-w-[380px] rounded-2xl bg-white border border-amber-300 shadow-2xl p-5 text-slate-800">
-        <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-xl bg-[#0b1e36] text-amber-400 flex items-center justify-center shrink-0 shadow-sm">
-            <BellRing className="w-5 h-5" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="font-serifDevanagari text-base font-extrabold text-[#0b1e36] leading-snug">
-                नोटिफिकेशन परवानगी (एकदाच)
-              </h3>
-              <button
-                type="button"
-                onClick={handleDeclineOnce}
-                aria-label="बंद करा"
-                className="text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs sm:text-[13px] text-slate-600 mt-1.5 leading-relaxed">
-              महासंघाचे नवीन शासन निर्णय (GR), परिपत्रके व महत्त्वाच्या सूचना थेट मोबाईलवर मिळवण्यासाठी एकदाच परवानगी द्या.
-            </p>
-            {feedback && (
-              <p className="text-xs font-bold text-rose-700 mt-2">{feedback}</p>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-4 flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleAllowOnce}
-            disabled={isSubscribing}
-            className="flex-1 bg-[#0b1e36] hover:bg-[#193568] text-amber-300 text-xs sm:text-sm font-extrabold px-4 py-2.5 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-          >
-            {isSubscribing ? 'परवानगी सुरू होत आहे...' : 'परवानगी द्या (Allow)'}
-          </button>
-          <button
-            type="button"
-            onClick={handleDeclineOnce}
-            disabled={isSubscribing}
-            className="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
-          >
-            आता नको
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return null;
 };

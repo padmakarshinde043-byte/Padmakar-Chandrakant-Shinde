@@ -1,6 +1,6 @@
-const SHELL_CACHE = 'mahasangh-shell-v35';
-const ASSET_CACHE = 'mahasangh-assets-v35';
-const MEDIA_CACHE = 'mahasangh-media-v35';
+const SHELL_CACHE = 'mahasangh-shell-v36';
+const ASSET_CACHE = 'mahasangh-assets-v36';
+const MEDIA_CACHE = 'mahasangh-media-v36';
 const ACTIVE_CACHES = [SHELL_CACHE, ASSET_CACHE, MEDIA_CACHE];
 
 const MAX_ASSET_ENTRIES = 50;
@@ -152,11 +152,13 @@ self.addEventListener('fetch', (event) => {
 // =========================================================================
 self.addEventListener('push', (event) => {
   let data = {
+    id: `push-${Date.now()}`,
     title: 'महाराष्ट्र राज्य केंद्रप्रमुख व अधिकारी महासंघ',
     body: 'महासंघाची नवीन महत्त्वाची सूचना प्रसिद्ध झाली आहे.',
     url: '/',
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
+    timestamp: Date.now(),
   };
 
   if (event.data) {
@@ -164,11 +166,13 @@ self.addEventListener('push', (event) => {
       const parsed = event.data.json();
       if (parsed && typeof parsed === 'object') {
         data = {
+          id: String(parsed.id || `push-${parsed.timestamp || Date.now()}`),
           title: String(parsed.title || data.title),
           body: String(parsed.body || data.body),
           url: typeof parsed.url === 'string' && parsed.url.startsWith('/') ? parsed.url : '/',
           icon: '/pwa-192x192.png',
           badge: '/pwa-192x192.png',
+          timestamp: Number(parsed.timestamp) || Date.now(),
         };
       }
     } catch {
@@ -182,14 +186,34 @@ self.addEventListener('push', (event) => {
     icon: data.icon,
     badge: data.badge,
     vibrate: [200, 100, 200],
-    tag: 'mahasangh-push-alert',
+    tag: `mahasangh-${data.id}`,
     renotify: true,
+    timestamp: data.timestamp,
     data: {
+      id: data.id,
       url: data.url,
     },
   };
 
-  event.waitUntil(self.registration.showNotification(data.title, options));
+  const notifyClients = self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clientList) => {
+      for (const client of clientList) {
+        try {
+          client.postMessage({ type: 'MAHASANGH_PUSH_RECEIVED', url: data.url, id: data.id });
+        } catch {
+          // ignore client postMessage error
+        }
+      }
+    })
+    .catch(() => {});
+
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(data.title, options),
+      notifyClients,
+    ])
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

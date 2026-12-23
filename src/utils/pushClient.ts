@@ -15,6 +15,14 @@ export function getPushPermissionState(): PushPermissionState {
   return Notification.permission as PushPermissionState;
 }
 
+/**
+ * Only auto-sync push subscription silently when OS/browser permission is already granted
+ * (for example via Android TWA Notification Delegation at app launch). Never prompt via custom modal.
+ */
+export function shouldAutoSyncPushPermission(permission: PushPermissionState): boolean {
+  return permission === 'granted';
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
