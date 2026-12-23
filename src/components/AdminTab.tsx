@@ -7,12 +7,13 @@ import {
   Cloud, AlertCircle, RotateCcw, Calendar,
   ArrowUp, ArrowDown, ChevronUp, ChevronDown, Menu, Play, Video,
   Send, Inbox, Reply, Smartphone, Globe, Paperclip, Database, Wrench, Link2, Copy, Star, Printer, BellRing,
-  GripVertical, Save
+  GripVertical, Save, Contact
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { AdminRatingPanel } from './AdminRatingPanel';
 import { AdminAppointmentLetterStudioPanel } from './AdminAppointmentLetterStudioPanel';
 import { AdminCloudinaryMigrationPanel } from './AdminCloudinaryMigrationPanel';
+import { AdminVcfGeneratorPanel } from './AdminVcfGeneratorPanel';
 import { MahasanghContactSystem } from './MahasanghContactSystem';
 import {
   fetchWebsiteFeedbackForAdmin,
@@ -226,6 +227,7 @@ type AdminSubTabKey =
   | 'master_studio'
   | 'pin_login_stats'
   | 'whatsapp_broadcast'
+  | 'vcf_generator'
   | 'push_notifications'
   | 'backup_restore'
   | 'add_news'
@@ -3130,6 +3132,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       label: 'WhatsApp',
       shortLabel: 'WhatsApp',
       icon: <Smartphone className="w-4 h-4 shrink-0 text-emerald-600" />,
+      allowed: Boolean(currentUser?.isSuperAdmin),
+    },
+    {
+      key: 'vcf_generator',
+      label: 'व्हीसीएफ जनरेटर',
+      shortLabel: 'VCF',
+      icon: <Contact className="w-4 h-4 shrink-0 text-[#193568]" />,
       allowed: Boolean(currentUser?.isSuperAdmin),
     },
     {
@@ -8179,6 +8188,11 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                 dynamicLeaders={dynamicLeaders}
                 cloudinaryConfig={cloudinaryConfig}
               />
+            )}
+
+            {/* Super Admin Only: VCF Contact Card Generator */}
+            {activeAdminSubTab === 'vcf_generator' && currentUser?.isSuperAdmin && (
+              <AdminVcfGeneratorPanel dynamicLeaders={dynamicLeaders} />
             )}
 
             {/* Super Admin Only: Web & App Push Notification Broadcast Panel */}
