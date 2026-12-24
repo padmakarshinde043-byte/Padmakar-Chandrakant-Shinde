@@ -1780,7 +1780,7 @@ async function saveVipUsersUnified(records: VipStoredRecord[]): Promise<VipStore
   const normalized = normalizeVipRecordList(records);
   mockVipUsers = normalized;
   if (isMysqlActive()) {
-    await mysqlSetSystemSetting(VIP_SYSTEM_SETTING_KEY, {
+    await mysqlSaveSystemSetting(VIP_SYSTEM_SETTING_KEY, {
       items: normalized,
       updatedAt: new Date().toISOString(),
     });
@@ -2569,7 +2569,7 @@ app.post('/api/vip-auth/login', async (req, res) => {
     if (!verifyPassword(password, target.passwordHash)) {
       return res.status(401).json({
         status: 'error',
-        message: 'Incorrect password. If forgotten, request a password reset from Super Admin.',
+        message: 'Incorrect password. Please try again.',
       });
     }
 

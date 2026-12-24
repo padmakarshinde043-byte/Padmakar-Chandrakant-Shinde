@@ -772,7 +772,7 @@ export const VipLoginTab: React.FC<VipLoginTabProps> = ({ onExitVip }) => {
                   VIP Login
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  Executive Contact Directory & Direct Communication Portal
+                  Authorized Sign In
                 </p>
               </div>
             </div>
@@ -826,10 +826,10 @@ export const VipLoginTab: React.FC<VipLoginTabProps> = ({ onExitVip }) => {
               >
                 <option value="">
                   {isLoadingUsers
-                    ? 'Loading authorized VIP names...'
+                    ? 'Loading...'
                     : vipUsers.length === 0
-                      ? 'No VIP names marked yet'
-                      : '-- Choose your name from the VIP list --'}
+                      ? 'No VIP accounts available'
+                      : '-- Choose your name --'}
                 </option>
                 {vipUsers.map((vip) => (
                   <option key={vip.id} value={vip.id}>
@@ -837,13 +837,6 @@ export const VipLoginTab: React.FC<VipLoginTabProps> = ({ onExitVip }) => {
                   </option>
                 ))}
               </select>
-
-              {!isLoadingUsers && vipUsers.length === 0 && (
-                <p className="mt-2.5 text-xs text-slate-600 leading-relaxed">
-                  No VIP members are currently active. Super Admin can mark authorized leaders or officials under{' '}
-                  <strong className="text-[#0b1e36]">Super Admin → VIP Login Users</strong>.
-                </p>
-              )}
             </div>
 
             {/* Dynamic Form Based on Selected VIP User */}
@@ -992,10 +985,6 @@ export const VipLoginTab: React.FC<VipLoginTabProps> = ({ onExitVip }) => {
                       <Lock className="w-4 h-4 shrink-0" />
                       <span>{isSubmitting ? 'Signing In...' : 'Sign In'}</span>
                     </button>
-
-                    <p className="text-xs text-slate-500 text-center leading-relaxed">
-                      Forgot your password? Contact Super Admin to reset your VIP password.
-                    </p>
                   </form>
                 ) : (
                   <form onSubmit={handlePreLoginChangePassword} className="space-y-3.5">
