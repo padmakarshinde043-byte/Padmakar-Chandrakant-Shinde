@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Eye, Users } from 'lucide-react';
 import { ORG_DETAILS } from '../data/mahasanghData';
 import { getVisitorCountsOncePerSession, getTodayISTString, getMsUntilNextISTMidnight, VisitorStats } from '../firebase';
@@ -8,6 +8,76 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ setCurrentTab }) => {
+  const adminTapCountRef = useRef<number>(0);
+  const adminTapResetTimerRef = useRef<number | null>(null);
+  const adminLongPressTimerRef = useRef<number | null>(null);
+  const adminTriggeredByHoldRef = useRef<boolean>(false);
+
+  const clearAdminTimers = () => {
+    if (adminTapResetTimerRef.current !== null) {
+      window.clearTimeout(adminTapResetTimerRef.current);
+      adminTapResetTimerRef.current = null;
+    }
+    if (adminLongPressTimerRef.current !== null) {
+      window.clearTimeout(adminLongPressTimerRef.current);
+      adminLongPressTimerRef.current = null;
+    }
+  };
+
+  const openAdminSecret = () => {
+    clearAdminTimers();
+    adminTapCountRef.current = 0;
+    if (!setCurrentTab) return;
+    setCurrentTab('admin');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleCreditPointerDown = () => {
+    if (!setCurrentTab) return;
+    adminTriggeredByHoldRef.current = false;
+    if (adminLongPressTimerRef.current !== null) {
+      window.clearTimeout(adminLongPressTimerRef.current);
+    }
+    adminLongPressTimerRef.current = window.setTimeout(() => {
+      adminTriggeredByHoldRef.current = true;
+      openAdminSecret();
+    }, 3000);
+  };
+
+  const handleCreditPointerCancel = () => {
+    if (adminLongPressTimerRef.current !== null) {
+      window.clearTimeout(adminLongPressTimerRef.current);
+      adminLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleCreditClick = () => {
+    if (!setCurrentTab) return;
+    if (adminTriggeredByHoldRef.current) {
+      adminTriggeredByHoldRef.current = false;
+      return;
+    }
+    if (adminTapResetTimerRef.current !== null) {
+      window.clearTimeout(adminTapResetTimerRef.current);
+    }
+    const nextCount = adminTapCountRef.current + 1;
+    adminTapCountRef.current = nextCount;
+    if (nextCount >= 7) {
+      openAdminSecret();
+      return;
+    }
+    adminTapResetTimerRef.current = window.setTimeout(() => {
+      adminTapCountRef.current = 0;
+      adminTapResetTimerRef.current = null;
+    }, 1500);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearAdminTimers();
+    };
+  }, []);
+
   const [visitorStats, setVisitorStats] = useState<VisitorStats>(() => {
     try {
       localStorage.removeItem('mhs_visitor_stats_v1');
@@ -112,8 +182,16 @@ export const Footer: React.FC<FooterProps> = ({ setCurrentTab }) => {
           © 2026 {ORG_DETAILS.name}. सर्व हक्क राखीव.
         </div>
 
-        {/* Technical Assistance & Web Creation Credit */}
-        <div className="text-center text-slate-300 text-[11px] sm:text-xs font-medium">
+        {/* Technical Assistance & Web Creation Credit (Hidden Super Admin trigger: 7 rapid clicks or 3s hold) */}
+        <div
+          onClick={handleCreditClick}
+          onPointerDown={handleCreditPointerDown}
+          onPointerUp={handleCreditPointerCancel}
+          onPointerLeave={handleCreditPointerCancel}
+          onPointerCancel={handleCreditPointerCancel}
+          onContextMenu={(e) => e.preventDefault()}
+          className="text-center text-slate-300 text-[11px] sm:text-xs font-medium select-none touch-manipulation"
+        >
           तांत्रिक सहाय्य व वेब निर्मिती: <span className="text-amber-300 font-semibold">श्री. पदमाकर चंद्रकांत शिंदे</span>
         </div>
 
