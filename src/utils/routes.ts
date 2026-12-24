@@ -174,6 +174,15 @@ export const APP_ROUTES: RouteMeta[] = [
     noIndex: true,
     aliases: ['/kendra-suvidha', '/dainandini'],
   },
+  {
+    tabId: 'it_wing',
+    path: '/it-wing',
+    title: `राज्य आयटी विभाग — ${BASE_TITLE}`,
+    description:
+      'केंद्र प्रमुख अधिकारी महासंघ, महाराष्ट्र राज्य — राज्य आयटी विभाग सहभाग नोंदणी अर्ज.',
+    noIndex: true,
+    aliases: ['/it-department', '/it-team', '/it_wing'],
+  },
 ];
 
 const ROUTE_BY_TAB = new Map<string, RouteMeta>();
@@ -229,7 +238,7 @@ export function resolveTabFromLocation(
   return 'home';
 }
 
-const RELOAD_EXEMPT_TABS = new Set<string>(['admin', 'center_update', 'founder_profile', 'appointment_letter', 'kendra_portal']);
+const RELOAD_EXEMPT_TABS = new Set<string>(['admin', 'vip_login', 'center_update', 'founder_profile', 'appointment_letter', 'kendra_portal', 'it_wing']);
 
 export function isPageReloadNavigation(): boolean {
   if (typeof window === 'undefined' || typeof performance === 'undefined') {

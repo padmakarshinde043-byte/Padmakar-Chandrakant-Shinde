@@ -32,6 +32,7 @@ const loadFounderProfileTab = () => import('./components/FounderProfileTab');
 const loadPublicAppointmentLetterPage = () => import('./components/PublicAppointmentLetterPage');
 const loadKendraPortalTab = () => import('./components/KendraPortalTab');
 const loadVipLoginTab = () => import('./components/VipLoginTab');
+const loadItWingFormTab = () => import('./components/ItWingFormTab');
 
 const AboutTab = lazy(() => loadAboutTab().then((m) => ({ default: m.AboutTab })));
 const LeadershipTab = lazy(() => loadLeadershipTab().then((m) => ({ default: m.LeadershipTab })));
@@ -53,6 +54,9 @@ const KendraPortalTab = lazy(() =>
 );
 const VipLoginTab = lazy(() =>
   loadVipLoginTab().then((m) => ({ default: m.VipLoginTab }))
+);
+const ItWingFormTab = lazy(() =>
+  loadItWingFormTab().then((m) => ({ default: m.ItWingFormTab }))
 );
 
 const prefetchTabChunk = (tabId: string) => {
@@ -97,6 +101,9 @@ const prefetchTabChunk = (tabId: string) => {
       break;
     case 'vip_login':
       loadVipLoginTab();
+      break;
+    case 'it_wing':
+      loadItWingFormTab();
       break;
     default:
       break;
@@ -394,6 +401,7 @@ export function App() {
     if (
       currentTab === 'admin' ||
       currentTab === 'vip_login' ||
+      currentTab === 'it_wing' ||
       currentTab === 'center_update' ||
       currentTab === 'kendra_portal' ||
       hasLoadedPublicStartupRef.current
@@ -902,6 +910,18 @@ export function App() {
     return (
       <Suspense fallback={<TabLoadingFallback />}>
         <VipLoginTab onExitVip={handleExitAdmin} />
+      </Suspense>
+    );
+  }
+
+  // =========================================================================
+  // Standalone Direct-Link State IT Wing Registration Form (/it-wing)
+  // Unlinked from public navigation; accessible strictly via direct URL
+  // =========================================================================
+  if (currentTab === 'it_wing') {
+    return (
+      <Suspense fallback={<TabLoadingFallback />}>
+        <ItWingFormTab onGoHome={handleExitAdmin} />
       </Suspense>
     );
   }

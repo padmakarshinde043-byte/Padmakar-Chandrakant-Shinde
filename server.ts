@@ -164,6 +164,13 @@ import {
   formatOfficialFullName,
 } from './src/utils/appointmentLetterTemplate';
 import {
+  IT_WING_SYSTEM_SETTING_KEY,
+  ItWingRegistration,
+  cleanItWingText,
+  normalizeItWingList,
+  validateItWingSubmission,
+} from './src/utils/itWing';
+import {
   hashPassword,
   verifyPassword,
   getSessionSecret,
@@ -1243,11 +1250,22 @@ const mediaUploadLimiter = rateLimit({
   message: rateLimitMessage,
 });
 
+const itWingRegisterLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => extractClientIpForLimiter(req),
+  validate: { trustProxy: false, xForwardedForHeader: false, keyGeneratorIpFallback: false },
+  message: rateLimitMessage,
+});
+
 app.use('/api/', apiLimiter);
 app.use('/api/auth', authLimiter);
 app.use('/api/vip-auth/login', authLimiter);
 app.use('/api/vip-auth/setup-password', authLimiter);
 app.use('/api/vip-auth/change-password', authLimiter);
+app.use('/api/it-wing/register', itWingRegisterLimiter);
 app.use('/api/email', contactMailLimiter);
 app.use('/api/mailbox/send', contactMailLimiter);
 app.use('/api/media/upload', mediaUploadLimiter);
@@ -1781,6 +1799,40 @@ async function saveVipUsersUnified(records: VipStoredRecord[]): Promise<VipStore
   mockVipUsers = normalized;
   if (isMysqlActive()) {
     await mysqlSaveSystemSetting(VIP_SYSTEM_SETTING_KEY, {
+      items: normalized,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return normalized;
+}
+
+let mockItWingRegistrations: ItWingRegistration[] = [];
+
+async function loadItWingUnified(): Promise<ItWingRegistration[]> {
+  if (isMysqlActive()) {
+    try {
+      const saved = await mysqlGetSystemSetting<{ items?: ItWingRegistration[] } | ItWingRegistration[]>(
+        IT_WING_SYSTEM_SETTING_KEY
+      );
+      if (Array.isArray(saved)) {
+        return normalizeItWingList(saved);
+      }
+      if (saved && Array.isArray((saved as { items?: ItWingRegistration[] }).items)) {
+        return normalizeItWingList((saved as { items: ItWingRegistration[] }).items);
+      }
+      return [];
+    } catch {
+      return [...mockItWingRegistrations];
+    }
+  }
+  return [...mockItWingRegistrations];
+}
+
+async function saveItWingUnified(records: ItWingRegistration[]): Promise<ItWingRegistration[]> {
+  const normalized = normalizeItWingList(records);
+  mockItWingRegistrations = normalized;
+  if (isMysqlActive()) {
+    await mysqlSaveSystemSetting(IT_WING_SYSTEM_SETTING_KEY, {
       items: normalized,
       updatedAt: new Date().toISOString(),
     });
@@ -2818,6 +2870,98 @@ app.delete('/api/admin/vip-users/:id', requireSuperAdmin, async (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'Failed to delete VIP user' });
+  }
+});
+
+// =========================================================================
+// State IT Wing (आयटी विभाग) Direct Registration & Super Admin Maintenance Routes
+// =========================================================================
+
+app.post('/api/it-wing/register', async (req, res) => {
+  try {
+    const validated = validateItWingSubmission(req.body || {});
+    if (!validated.ok) {
+      return res.status(400).json({
+        status: 'error',
+        message: validated.message,
+        fieldErrors: validated.fieldErrors,
+      });
+    }
+
+    const existingList = await loadItWingUnified();
+    const duplicate = existingList.find(
+      (item) => item.whatsappMobile === validated.data.whatsappMobile
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'या WhatsApp मोबाईल नंबरवरून आयटी विभागासाठी नोंदणी यापूर्वीच पूर्ण झालेली आहे.',
+        fieldErrors: {
+          whatsappMobile: 'हा WhatsApp मोबाईल नंबर आधीच नोंदणीकृत आहे.',
+        },
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const newRecord: ItWingRegistration = {
+      id: `itw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ...validated.data,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveItWingUnified([newRecord, ...existingList]);
+    res.status(201).json({
+      status: 'success',
+      message: 'राज्य आयटी विभागासाठी आपली नोंदणी यशस्वीरित्या पूर्ण झाली आहे.',
+      registration: newRecord,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      message: err?.message || 'नोंदणी जतन करताना तांत्रिक अडचण आली. कृपया पुन्हा प्रयत्न करा.',
+    });
+  }
+});
+
+app.get('/api/admin/it-wing', requireSuperAdmin, async (_req, res) => {
+  try {
+    const items = await loadItWingUnified();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      status: 'success',
+      items,
+      mysqlActive: isMysqlActive(),
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      message: err?.message || 'आयटी विभाग नोंदणी यादी लोड करता आली नाही.',
+    });
+  }
+});
+
+app.delete('/api/admin/it-wing/:id', requireSuperAdmin, async (req, res) => {
+  try {
+    const id = cleanItWingText(req.params.id, 80);
+    if (!id) {
+      return res.status(400).json({ status: 'error', message: 'अवैध नोंदणी आयडी.' });
+    }
+    const existingList = await loadItWingUnified();
+    const filtered = existingList.filter((item) => item.id !== id);
+    if (filtered.length === existingList.length) {
+      return res.status(404).json({ status: 'error', message: 'संबंधित आयटी नोंदणी आढळली नाही.' });
+    }
+    const saved = await saveItWingUnified(filtered);
+    res.json({
+      status: 'success',
+      items: saved,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      status: 'error',
+      message: err?.message || 'नोंदणी हटविताना तांत्रिक अडचण आली.',
+    });
   }
 });
 

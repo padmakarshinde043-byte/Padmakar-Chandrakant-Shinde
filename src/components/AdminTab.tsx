@@ -15,6 +15,7 @@ import { AdminAppointmentLetterStudioPanel } from './AdminAppointmentLetterStudi
 import { AdminCloudinaryMigrationPanel } from './AdminCloudinaryMigrationPanel';
 import { AdminVcfGeneratorPanel } from './AdminVcfGeneratorPanel';
 import { AdminVipManagementPanel } from './AdminVipManagementPanel';
+import { AdminItWingPanel } from './AdminItWingPanel';
 import { MahasanghContactSystem } from './MahasanghContactSystem';
 import {
   fetchWebsiteFeedbackForAdmin,
@@ -8238,6 +8239,7 @@ export const AdminTab: React.FC<AdminTabProps> = ({
 
             {/* Super Admin Only: System & Member Number Maintenance Tools */}
             {activeAdminSubTab === 'maintenance' && currentUser?.isSuperAdmin && (
+              <div className="space-y-6">
               <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#e7ded1] shadow-xs space-y-5">
                 <div className="border-b border-[#e7ded1] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
@@ -8449,6 +8451,15 @@ export const AdminTab: React.FC<AdminTabProps> = ({
                   </div>
                 </div>
               </div>
+
+              <AdminItWingPanel
+                onOpenDirectForm={() => {
+                  window.history.pushState({ tab: 'it_wing' }, '', '/it-wing');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            </div>
             )}
 
             </main>

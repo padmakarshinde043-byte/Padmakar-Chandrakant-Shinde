@@ -11,6 +11,10 @@ import {
   resolveEffectiveSalutation,
   resolveMemberGender,
 } from './memberGender';
+import {
+  ItWingRegistration,
+  buildItWingExcelData,
+} from './itWing';
 
 const THIN_BORDER = {
   top: { style: 'thin', color: { rgb: 'D0D5DD' } },
@@ -915,3 +919,104 @@ export function exportOrganizationStatusExcel(
   XLSX.utils.book_append_sheet(wb, ws, 'संघटना सद्यस्थिती');
   XLSX.writeFile(wb, `संघटना_सद्यस्थिती_अहवाल.xlsx`);
 }
+
+/**
+ * 7. State IT Wing Registrations Excel Export
+ */
+export function exportItWingExcel(
+  list: ItWingRegistration[],
+  options: { filterLabel?: string; fileName?: string } = {}
+) {
+  const built = buildItWingExcelData(list, options.filterLabel);
+  const data: (string | number)[][] = [
+    built.titleRow,
+    built.subRow,
+    [],
+    built.headerRow,
+    ...built.rows,
+  ];
+  const lastColIdx = built.headerRow.length - 1;
+  const ws = XLSX.utils.aoa_to_sheet(data);
+
+  ws['!cols'] = [
+    { wch: 7 },  // अ.क्र.
+    { wch: 26 }, // पूर्ण नाव
+    { wch: 16 }, // मोबाईल नंबर (WhatsApp)
+    { wch: 18 }, // जिल्हा
+    { wch: 24 }, // तालुका व केंद्राचे नाव
+    { wch: 44 }, // तांत्रिक कौशल्ये
+    { wch: 30 }, // विशेष तांत्रिक काम / लिंक
+    { wch: 14 }, // लॅपटॉप / संगणक
+    { wch: 14 }, // निःस्वार्थ सहमती
+    { wch: 14 }, // नोंदणी दिनांक
+  ];
+
+  ws['!rows'] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 6 }, { hpt: 32 }];
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: lastColIdx } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: lastColIdx } },
+  ];
+
+  for (let c = 0; c <= lastColIdx; c++) {
+    const r0 = XLSX.utils.encode_cell({ r: 0, c });
+    if (!ws[r0]) ws[r0] = { t: 's', v: '' };
+    ws[r0].s = {
+      font: { name: 'Calibri', sz: 13, bold: true, color: { rgb: 'FFFFFF' } },
+      fill: { fgColor: { rgb: '193568' } },
+      alignment: { horizontal: 'center', vertical: 'center' },
+    };
+
+    const r1 = XLSX.utils.encode_cell({ r: 1, c });
+    if (!ws[r1]) ws[r1] = { t: 's', v: '' };
+    ws[r1].s = {
+      font: { name: 'Calibri', sz: 10.5, bold: true, color: { rgb: '0F172A' } },
+      fill: { fgColor: { rgb: 'EFF6FF' } },
+      alignment: { horizontal: 'center', vertical: 'center' },
+    };
+
+    const r3 = XLSX.utils.encode_cell({ r: 3, c });
+    if (ws[r3]) {
+      ws[r3].s = {
+        font: { name: 'Calibri', sz: 10.5, bold: true, color: { rgb: 'FFFFFF' } },
+        fill: { fgColor: { rgb: '193568' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: THIN_BORDER,
+      };
+    }
+  }
+
+  const centeredCols = new Set([0, 2, 7, 8, 9]);
+  for (let r = 4; r < data.length; r++) {
+    const isZebra = r % 2 === 1;
+    const bg = isZebra ? 'F8FAFC' : 'FFFFFF';
+    ws['!rows'].push({ hpt: 28 });
+
+    for (let c = 0; c <= lastColIdx; c++) {
+      const ref = XLSX.utils.encode_cell({ r, c });
+      if (!ws[ref]) continue;
+      ws[ref].s = {
+        font: { name: 'Calibri', sz: 10, color: { rgb: '1E293B' }, bold: c === 1 || c === 3 },
+        fill: { fgColor: { rgb: bg } },
+        alignment: {
+          horizontal: centeredCols.has(c) ? 'center' : 'left',
+          vertical: 'center',
+          wrapText: c === 5 || c === 6,
+        },
+        border: THIN_BORDER,
+      };
+    }
+  }
+
+  ws['!pageSetup'] = {
+    paperSize: 9,
+    orientation: 'landscape',
+    fitToWidth: 1,
+    fitToHeight: 0,
+  };
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'राज्य आयटी टीम');
+  const dateSlug = new Date().toISOString().split('T')[0];
+  XLSX.writeFile(wb, options.fileName || `महासंघ_राज्य_आयटी_विभाग_${dateSlug}.xlsx`);
+}
+
