@@ -144,6 +144,14 @@ export const APP_ROUTES: RouteMeta[] = [
     noIndex: true,
   },
   {
+    tabId: 'vip_login',
+    path: '/vip-login',
+    title: `VIP Login — ${BASE_TITLE}`,
+    description: 'VIP Executive Portal — Maharashtra Rajya Kendrapramukh Va Adhikari Mahasangh.',
+    noIndex: true,
+    aliases: ['/vip', '/vip_login'],
+  },
+  {
     tabId: 'center_update',
     path: '/center-update',
     title: `केंद्र अद्ययावत करा — ${BASE_TITLE}`,

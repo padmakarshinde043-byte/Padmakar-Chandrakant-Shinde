@@ -14,6 +14,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onPre
   const scrollNavRef = useRef<HTMLDivElement | null>(null);
   const logoTapCountRef = useRef<number>(0);
   const logoTapTimerRef = useRef<number | null>(null);
+  const vipDelayTimerRef = useRef<number | null>(null);
 
   const navItems = MAIN_NAV_PAGES;
 
@@ -27,25 +28,43 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onPre
       if (logoTapTimerRef.current !== null) {
         window.clearTimeout(logoTapTimerRef.current);
       }
+      if (vipDelayTimerRef.current !== null) {
+        window.clearTimeout(vipDelayTimerRef.current);
+      }
     };
   }, []);
 
-  // Secret 5-tap gesture on the Mahasangh emblem logo opens Admin Login in the same browser/TWA app
+  // Secret tap gestures on the Mahasangh emblem logo:
+  // - 3 taps (when not followed by 4th/5th tap within 500ms) -> VIP Login
+  // - 5 taps -> Admin Login
   const handleLogoClick = () => {
     if (logoTapTimerRef.current !== null) {
       window.clearTimeout(logoTapTimerRef.current);
+    }
+    if (vipDelayTimerRef.current !== null) {
+      window.clearTimeout(vipDelayTimerRef.current);
+      vipDelayTimerRef.current = null;
     }
 
     const nextCount = logoTapCountRef.current + 1;
     logoTapCountRef.current = nextCount;
 
     if (nextCount === 3) {
+      onPrefetchTab?.('vip_login');
       onPrefetchTab?.('admin');
+      vipDelayTimerRef.current = window.setTimeout(() => {
+        logoTapCountRef.current = 0;
+        logoTapTimerRef.current = null;
+        vipDelayTimerRef.current = null;
+        setCurrentTab('vip_login');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }, 500);
     }
 
     if (nextCount >= 5) {
       logoTapCountRef.current = 0;
       logoTapTimerRef.current = null;
+      vipDelayTimerRef.current = null;
       setCurrentTab('admin');
       window.scrollTo({ top: 0, behavior: 'auto' });
       return;

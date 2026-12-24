@@ -7,13 +7,14 @@ import {
   Cloud, AlertCircle, RotateCcw, Calendar,
   ArrowUp, ArrowDown, ChevronUp, ChevronDown, Menu, Play, Video,
   Send, Inbox, Reply, Smartphone, Globe, Paperclip, Database, Wrench, Link2, Copy, Star, Printer, BellRing,
-  GripVertical, Save, Contact
+  GripVertical, Save, Contact, Crown
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { AdminRatingPanel } from './AdminRatingPanel';
 import { AdminAppointmentLetterStudioPanel } from './AdminAppointmentLetterStudioPanel';
 import { AdminCloudinaryMigrationPanel } from './AdminCloudinaryMigrationPanel';
 import { AdminVcfGeneratorPanel } from './AdminVcfGeneratorPanel';
+import { AdminVipManagementPanel } from './AdminVipManagementPanel';
 import { MahasanghContactSystem } from './MahasanghContactSystem';
 import {
   fetchWebsiteFeedbackForAdmin,
@@ -228,6 +229,7 @@ type AdminSubTabKey =
   | 'pin_login_stats'
   | 'whatsapp_broadcast'
   | 'vcf_generator'
+  | 'vip_users'
   | 'push_notifications'
   | 'backup_restore'
   | 'add_news'
@@ -3139,6 +3141,13 @@ export const AdminTab: React.FC<AdminTabProps> = ({
       label: 'व्हीसीएफ जनरेटर',
       shortLabel: 'VCF',
       icon: <Contact className="w-4 h-4 shrink-0 text-[#193568]" />,
+      allowed: Boolean(currentUser?.isSuperAdmin),
+    },
+    {
+      key: 'vip_users',
+      label: 'VIP Login Users',
+      shortLabel: 'VIP',
+      icon: <Crown className="w-4 h-4 shrink-0 text-[#d97706]" />,
       allowed: Boolean(currentUser?.isSuperAdmin),
     },
     {
@@ -8193,6 +8202,14 @@ export const AdminTab: React.FC<AdminTabProps> = ({
             {/* Super Admin Only: VCF Contact Card Generator */}
             {activeAdminSubTab === 'vcf_generator' && currentUser?.isSuperAdmin && (
               <AdminVcfGeneratorPanel dynamicLeaders={dynamicLeaders} />
+            )}
+
+            {/* Super Admin Only: VIP Login Users Management */}
+            {activeAdminSubTab === 'vip_users' && currentUser?.isSuperAdmin && (
+              <AdminVipManagementPanel
+                dynamicLeaders={dynamicLeaders}
+                applications={applications}
+              />
             )}
 
             {/* Super Admin Only: Web & App Push Notification Broadcast Panel */}

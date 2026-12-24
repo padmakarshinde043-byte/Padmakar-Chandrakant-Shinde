@@ -217,6 +217,16 @@ import {
   approveMemberChangeRequest,
   rejectMemberChangeRequest,
 } from './src/utils/memberChangeRequestService';
+import {
+  VipStoredRecord,
+  VIP_SYSTEM_SETTING_KEY,
+  cleanVipText,
+  normalizeVipPhone10,
+  toVipPublicProfile,
+  validateVipPasswordStrength,
+  normalizeVipRecordList,
+  sortVipRecordsForDisplay,
+} from './src/utils/vipAuth';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1235,6 +1245,9 @@ const mediaUploadLimiter = rateLimit({
 
 app.use('/api/', apiLimiter);
 app.use('/api/auth', authLimiter);
+app.use('/api/vip-auth/login', authLimiter);
+app.use('/api/vip-auth/setup-password', authLimiter);
+app.use('/api/vip-auth/change-password', authLimiter);
 app.use('/api/email', contactMailLimiter);
 app.use('/api/mailbox/send', contactMailLimiter);
 app.use('/api/media/upload', mediaUploadLimiter);
@@ -1278,7 +1291,7 @@ const requireAdminOrSubAdmin = (perm?: string | string[]) =>
 const requirePresidentOrSuperAdmin = requireRoles(['super_admin', 'state_president']);
 const requireOfficialEditor = requireRoles(['super_admin', 'state_president', 'district_admin']);
 const requireContactDirectoryReader = requireRoles(
-  ['super_admin', 'state_president', 'district_admin', 'sub_admin'],
+  ['super_admin', 'state_president', 'district_admin', 'sub_admin', 'vip'],
   ['viewContactSystem', 'approveMembers', 'editMembers', 'manageLeadership']
 );
 
@@ -1741,6 +1754,40 @@ async function getServerPresidentPasswordUnified(): Promise<string> {
   return mockPresidentPassword || SUPER_ADMIN_PASSWORD;
 }
 
+let mockVipUsers: VipStoredRecord[] = [];
+
+async function loadVipUsersUnified(): Promise<VipStoredRecord[]> {
+  if (isMysqlActive()) {
+    try {
+      const saved = await mysqlGetSystemSetting<{ items?: VipStoredRecord[] } | VipStoredRecord[]>(
+        VIP_SYSTEM_SETTING_KEY
+      );
+      if (Array.isArray(saved)) {
+        return normalizeVipRecordList(saved);
+      }
+      if (saved && Array.isArray((saved as { items?: VipStoredRecord[] }).items)) {
+        return normalizeVipRecordList((saved as { items: VipStoredRecord[] }).items);
+      }
+      return [];
+    } catch {
+      return [...mockVipUsers];
+    }
+  }
+  return [...mockVipUsers];
+}
+
+async function saveVipUsersUnified(records: VipStoredRecord[]): Promise<VipStoredRecord[]> {
+  const normalized = normalizeVipRecordList(records);
+  mockVipUsers = normalized;
+  if (isMysqlActive()) {
+    await mysqlSetSystemSetting(VIP_SYSTEM_SETTING_KEY, {
+      items: normalized,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return normalized;
+}
+
 app.get('/api/auth/session', async (req, res) => {
   try {
     const session = extractRequestSession(req);
@@ -1803,6 +1850,20 @@ app.get('/api/auth/session', async (req, res) => {
         session,
         token: refreshedToken,
         user: sanitized,
+      });
+    }
+
+    if (session.role === 'vip' && session.vipId) {
+      const allVips = await loadVipUsersUnified();
+      const matched = allVips.find((v) => v.id === session.vipId && v.isActive);
+      if (!matched || !matched.passwordHash) {
+        clearSessionCookie(res, req);
+        return res.json({ authenticated: false, session: null });
+      }
+      return res.json({
+        authenticated: true,
+        session,
+        vip: toVipPublicProfile(matched),
       });
     }
 
@@ -2392,6 +2453,371 @@ app.post('/api/auth/president-quick-pin/revoke', requirePresidentOrSuperAdmin, a
     });
   } catch (err: any) {
     res.status(500).json({ status: 'error', message: err?.message || 'Error' });
+  }
+});
+
+// =========================================================================
+// VIP Executive Portal Auth & Super Admin VIP Management Routes
+// =========================================================================
+
+app.get('/api/vip-auth/users', async (_req, res) => {
+  try {
+    const vips = await loadVipUsersUnified();
+    const activePublic = sortVipRecordsForDisplay(vips.filter((v) => v.isActive)).map(toVipPublicProfile);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status: 'success', users: activePublic });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to load VIP directory' });
+  }
+});
+
+app.get('/api/vip-auth/me', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const session = extractRequestSession(req);
+    if (!session || session.role !== 'vip' || !session.vipId) {
+      return res.json({ authenticated: false, vip: null, status: 'guest' });
+    }
+    const vips = await loadVipUsersUnified();
+    const matched = vips.find((v) => v.id === session.vipId && v.isActive);
+    if (!matched || !matched.passwordHash) {
+      clearSessionCookie(res, req);
+      return res.json({ authenticated: false, vip: null, status: 'guest' });
+    }
+    return res.json({
+      authenticated: true,
+      vip: toVipPublicProfile(matched),
+    });
+  } catch {
+    return res.json({ authenticated: false, vip: null, status: 'guest' });
+  }
+});
+
+app.post('/api/vip-auth/setup-password', async (req, res) => {
+  try {
+    const vipId = cleanVipText(req.body?.vipId, 80);
+    const newPassword = String(req.body?.newPassword || '').trim();
+    if (!vipId) {
+      return res.status(400).json({ status: 'error', message: 'Please select your VIP name first.' });
+    }
+    const check = validateVipPasswordStrength(newPassword);
+    if (!check.ok) {
+      return res.status(400).json({ status: 'error', message: check.message });
+    }
+
+    const vips = await loadVipUsersUnified();
+    const idx = vips.findIndex((v) => v.id === vipId && v.isActive);
+    if (idx === -1) {
+      return res.status(404).json({ status: 'error', message: 'Selected VIP profile is not active.' });
+    }
+    if (vips[idx].passwordHash && vips[idx].passwordHash.trim().length > 0) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Password is already set for this account. Please sign in or use Change Password.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: VipStoredRecord = {
+      ...vips[idx],
+      passwordHash: hashPassword(newPassword),
+      updatedAt: nowIso,
+      lastLoginAt: nowIso,
+    };
+    const nextList = [...vips];
+    nextList[idx] = updated;
+    await saveVipUsersUnified(nextList);
+
+    const token = signSessionToken({
+      role: 'vip',
+      vipId: updated.id,
+      name: updated.name,
+      designation: updated.designation,
+      district: updated.district,
+    });
+    setSessionCookie(res, token, req);
+    return res.json({
+      status: 'success',
+      token,
+      vip: toVipPublicProfile(updated),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ status: 'error', message: err?.message || 'Setup failed' });
+  }
+});
+
+app.post('/api/vip-auth/login', async (req, res) => {
+  try {
+    const vipId = cleanVipText(req.body?.vipId, 80);
+    const password = String(req.body?.password || '').trim();
+    if (!vipId || !password) {
+      return res.status(400).json({ status: 'error', message: 'Please select your name and enter password.' });
+    }
+
+    const vips = await loadVipUsersUnified();
+    const idx = vips.findIndex((v) => v.id === vipId && v.isActive);
+    if (idx === -1) {
+      return res.status(404).json({ status: 'error', message: 'Selected VIP profile not found or inactive.' });
+    }
+    const target = vips[idx];
+    if (!target.passwordHash) {
+      return res.status(409).json({
+        status: 'require_initial_password',
+        message: 'Password not yet created. Please create your first-time password.',
+      });
+    }
+    if (!verifyPassword(password, target.passwordHash)) {
+      return res.status(401).json({
+        status: 'error',
+        message: 'Incorrect password. If forgotten, request a password reset from Super Admin.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: VipStoredRecord = {
+      ...target,
+      lastLoginAt: nowIso,
+    };
+    const nextList = [...vips];
+    nextList[idx] = updated;
+    await saveVipUsersUnified(nextList);
+
+    const token = signSessionToken({
+      role: 'vip',
+      vipId: updated.id,
+      name: updated.name,
+      designation: updated.designation,
+      district: updated.district,
+    });
+    setSessionCookie(res, token, req);
+    return res.json({
+      status: 'success',
+      token,
+      vip: toVipPublicProfile(updated),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ status: 'error', message: err?.message || 'Login failed' });
+  }
+});
+
+app.post('/api/vip-auth/change-password', async (req, res) => {
+  try {
+    const session = extractRequestSession(req);
+    const bodyVipId = cleanVipText(req.body?.vipId, 80);
+    const vipId = session?.role === 'vip' && session.vipId ? session.vipId : bodyVipId;
+    const currentPassword = String(req.body?.currentPassword || '').trim();
+    const newPassword = String(req.body?.newPassword || '').trim();
+
+    if (!vipId) {
+      return res.status(400).json({ status: 'error', message: 'Please select your VIP profile.' });
+    }
+    if (!currentPassword) {
+      return res.status(400).json({ status: 'error', message: 'Please enter your current password.' });
+    }
+    const check = validateVipPasswordStrength(newPassword);
+    if (!check.ok) {
+      return res.status(400).json({ status: 'error', message: check.message });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ status: 'error', message: 'New password must be different from current password.' });
+    }
+
+    const vips = await loadVipUsersUnified();
+    const idx = vips.findIndex((v) => v.id === vipId && v.isActive);
+    if (idx === -1) {
+      return res.status(404).json({ status: 'error', message: 'Selected VIP profile not found.' });
+    }
+    const target = vips[idx];
+    if (!target.passwordHash) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'No existing password is set yet. Please use First-Time Password Setup.',
+      });
+    }
+    if (!verifyPassword(currentPassword, target.passwordHash)) {
+      return res.status(401).json({
+        status: 'error',
+        message: 'Current password is incorrect.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: VipStoredRecord = {
+      ...target,
+      passwordHash: hashPassword(newPassword),
+      updatedAt: nowIso,
+    };
+    const nextList = [...vips];
+    nextList[idx] = updated;
+    await saveVipUsersUnified(nextList);
+
+    const token = signSessionToken({
+      role: 'vip',
+      vipId: updated.id,
+      name: updated.name,
+      designation: updated.designation,
+      district: updated.district,
+    });
+    setSessionCookie(res, token, req);
+    return res.json({
+      status: 'success',
+      token,
+      vip: toVipPublicProfile(updated),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ status: 'error', message: err?.message || 'Unable to change password' });
+  }
+});
+
+app.post('/api/vip-auth/logout', (req, res) => {
+  clearSessionCookie(res, req);
+  res.json({ status: 'success' });
+});
+
+app.get('/api/admin/vip-users', requireSuperAdmin, async (_req, res) => {
+  try {
+    const vips = await loadVipUsersUnified();
+    const list = sortVipRecordsForDisplay(vips).map(toVipPublicProfile);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ status: 'success', users: list });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to load VIP users' });
+  }
+});
+
+app.post('/api/admin/vip-users', requireSuperAdmin, async (req, res) => {
+  try {
+    const name = cleanVipText(req.body?.name, 140);
+    const designation = cleanVipText(req.body?.designation, 140);
+    const district = cleanVipText(req.body?.district, 80);
+    const phone = normalizeVipPhone10(req.body?.phone);
+    const sourceTypeRaw = req.body?.sourceType;
+    const sourceType: VipStoredRecord['sourceType'] =
+      sourceTypeRaw === 'leader' || sourceTypeRaw === 'official' || sourceTypeRaw === 'member'
+        ? sourceTypeRaw
+        : 'custom';
+    const sourceId = req.body?.sourceId ? cleanVipText(req.body.sourceId, 120) : undefined;
+
+    if (!name) {
+      return res.status(400).json({ status: 'error', message: 'कृपया VIP व्यक्तीचे पूर्ण नाव भरा.' });
+    }
+
+    const vips = await loadVipUsersUnified();
+    const existing = vips.find(
+      (v) =>
+        (sourceId && v.sourceId && v.sourceId === sourceId) ||
+        (v.name.toLowerCase() === name.toLowerCase() &&
+          (v.district || '').toLowerCase() === district.toLowerCase())
+    );
+    if (existing) {
+      return res.status(409).json({
+        status: 'error',
+        message: `'${name}' हे नाव आधीच VIP यादीत समाविष्ट आहे.`,
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const newRecord: VipStoredRecord = {
+      id: `vip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      designation,
+      district,
+      phone,
+      sourceType,
+      sourceId,
+      isActive: true,
+      passwordHash: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextList = await saveVipUsersUnified([...vips, newRecord]);
+    res.json({
+      status: 'success',
+      vip: toVipPublicProfile(newRecord),
+      users: sortVipRecordsForDisplay(nextList).map(toVipPublicProfile),
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to add VIP user' });
+  }
+});
+
+app.put('/api/admin/vip-users/:id', requireSuperAdmin, async (req, res) => {
+  try {
+    const id = cleanVipText(req.params.id, 80);
+    const vips = await loadVipUsersUnified();
+    const idx = vips.findIndex((v) => v.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ status: 'error', message: 'VIP नोंद आढळली नाही.' });
+    }
+
+    const prev = vips[idx];
+    const updated: VipStoredRecord = {
+      ...prev,
+      name: req.body?.name !== undefined ? cleanVipText(req.body.name, 140) || prev.name : prev.name,
+      designation: req.body?.designation !== undefined ? cleanVipText(req.body.designation, 140) : prev.designation,
+      district: req.body?.district !== undefined ? cleanVipText(req.body.district, 80) : prev.district,
+      phone: req.body?.phone !== undefined ? normalizeVipPhone10(req.body.phone) : prev.phone,
+      isActive: req.body?.isActive !== undefined ? Boolean(req.body.isActive) : prev.isActive,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextCopy = [...vips];
+    nextCopy[idx] = updated;
+    const saved = await saveVipUsersUnified(nextCopy);
+    res.json({
+      status: 'success',
+      vip: toVipPublicProfile(updated),
+      users: sortVipRecordsForDisplay(saved).map(toVipPublicProfile),
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to update VIP user' });
+  }
+});
+
+app.post('/api/admin/vip-users/:id/reset-password', requireSuperAdmin, async (req, res) => {
+  try {
+    const id = cleanVipText(req.params.id, 80);
+    const vips = await loadVipUsersUnified();
+    const idx = vips.findIndex((v) => v.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ status: 'error', message: 'VIP नोंद आढळली नाही.' });
+    }
+
+    const updated: VipStoredRecord = {
+      ...vips[idx],
+      passwordHash: '',
+      updatedAt: new Date().toISOString(),
+    };
+    const nextCopy = [...vips];
+    nextCopy[idx] = updated;
+    const saved = await saveVipUsersUnified(nextCopy);
+
+    res.json({
+      status: 'success',
+      vip: toVipPublicProfile(updated),
+      users: sortVipRecordsForDisplay(saved).map(toVipPublicProfile),
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to reset VIP password' });
+  }
+});
+
+app.delete('/api/admin/vip-users/:id', requireSuperAdmin, async (req, res) => {
+  try {
+    const id = cleanVipText(req.params.id, 80);
+    const vips = await loadVipUsersUnified();
+    const filtered = vips.filter((v) => v.id !== id);
+    if (filtered.length === vips.length) {
+      return res.status(404).json({ status: 'error', message: 'VIP नोंद आढळली नाही.' });
+    }
+    const saved = await saveVipUsersUnified(filtered);
+    res.json({
+      status: 'success',
+      users: sortVipRecordsForDisplay(saved).map(toVipPublicProfile),
+    });
+  } catch (err: any) {
+    res.status(500).json({ status: 'error', message: err?.message || 'Failed to delete VIP user' });
   }
 });
 

@@ -31,6 +31,7 @@ const loadCenterUpdatePage = () => import('./components/CenterUpdatePage');
 const loadFounderProfileTab = () => import('./components/FounderProfileTab');
 const loadPublicAppointmentLetterPage = () => import('./components/PublicAppointmentLetterPage');
 const loadKendraPortalTab = () => import('./components/KendraPortalTab');
+const loadVipLoginTab = () => import('./components/VipLoginTab');
 
 const AboutTab = lazy(() => loadAboutTab().then((m) => ({ default: m.AboutTab })));
 const LeadershipTab = lazy(() => loadLeadershipTab().then((m) => ({ default: m.LeadershipTab })));
@@ -49,6 +50,9 @@ const PublicAppointmentLetterPage = lazy(() =>
 );
 const KendraPortalTab = lazy(() =>
   loadKendraPortalTab().then((m) => ({ default: m.KendraPortalTab }))
+);
+const VipLoginTab = lazy(() =>
+  loadVipLoginTab().then((m) => ({ default: m.VipLoginTab }))
 );
 
 const prefetchTabChunk = (tabId: string) => {
@@ -90,6 +94,9 @@ const prefetchTabChunk = (tabId: string) => {
       break;
     case 'admin':
       loadAdminTab();
+      break;
+    case 'vip_login':
+      loadVipLoginTab();
       break;
     default:
       break;
@@ -312,7 +319,7 @@ export function App() {
       if (target.isContentEditable) return true;
       return Boolean(
         target.closest(
-          'input, textarea, select, [contenteditable="true"], .allow-copy, .admin-panel, .kendra-portal-root'
+          'input, textarea, select, [contenteditable="true"], .allow-copy, .admin-panel, .kendra-portal-root, .vip-portal'
         )
       );
     };
@@ -386,6 +393,7 @@ export function App() {
   useEffect(() => {
     if (
       currentTab === 'admin' ||
+      currentTab === 'vip_login' ||
       currentTab === 'center_update' ||
       currentTab === 'kendra_portal' ||
       hasLoadedPublicStartupRef.current
@@ -883,6 +891,17 @@ export function App() {
           isLoadingApps={isLoadingAdminApps}
           onExitAdmin={handleExitAdmin}
         />
+      </Suspense>
+    );
+  }
+
+  // =========================================================================
+  // Standalone VIP Executive Portal View (mahasangh.in/vip-login or 3-tap logo)
+  // =========================================================================
+  if (currentTab === 'vip_login') {
+    return (
+      <Suspense fallback={<TabLoadingFallback />}>
+        <VipLoginTab onExitVip={handleExitAdmin} />
       </Suspense>
     );
   }
