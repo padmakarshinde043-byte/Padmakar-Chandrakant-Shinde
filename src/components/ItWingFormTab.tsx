@@ -6,7 +6,6 @@ import {
   Phone,
   Laptop,
   Send,
-  ShieldCheck,
   Check,
   Globe,
   RefreshCw,
@@ -129,9 +128,9 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
     <div className="min-h-screen bg-[#fbf8f2] text-[#0b1e36] flex flex-col overflow-x-hidden allow-copy">
       {/* Official Mahasangh Header Bar */}
       <header className="sticky top-0 z-30 bg-[#0b1e36] text-white border-b border-[#efb24b]/60 shadow-sm">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white p-0.5 border border-[#efb24b] shrink-0 overflow-hidden flex items-center justify-center">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white p-0.5 border border-[#efb24b] shrink-0 overflow-hidden flex items-center justify-center">
               {!logoFallback ? (
                 <img
                   src="/logo-opt.webp"
@@ -156,8 +155,10 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
                 {ORG_DETAILS.name}
               </div>
               <div className="flex items-center gap-2 text-[11px] sm:text-xs text-amber-200/90 truncate">
-                <span>https://mahasangh.in/it-wing</span>
-                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span>राज्य आयटी विभाग</span>
+                <span aria-hidden="true" className="hidden sm:inline">
+                  ·
+                </span>
                 <span className="hidden sm:inline">नोंदणी क्र. {ORG_DETAILS.registrationNo}</span>
               </div>
             </div>
@@ -166,7 +167,7 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
           <button
             type="button"
             onClick={onGoHome}
-            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>मुख्यपृष्ठ</span>
@@ -174,72 +175,35 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-        {/* Official Appeal & Rajendra Khairnar Sir Directive Hero Card */}
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5">
+        {/* Compact Official Appeal Card */}
         <section
           aria-labelledby="it-wing-heading"
-          className="bg-[#0b1e36] text-white rounded-2xl border border-[#1e3a5f] shadow-md p-5 sm:p-8 space-y-5"
+          className="bg-[#0b1e36] text-white rounded-2xl border border-[#1e3a5f] shadow-md p-4 sm:p-5 space-y-3.5"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-b border-white/15 pb-5">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white p-1 border border-[#efb24b] shrink-0 overflow-hidden flex items-center justify-center">
-              {!logoFallback ? (
-                <img
-                  src="/logo-opt.webp"
-                  alt="महासंघ मानचिन्ह"
-                  className="w-full h-full object-contain rounded-xl"
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (!img.dataset.retried) {
-                      img.dataset.retried = '1';
-                      img.src = '/logo.png';
-                    } else {
-                      setLogoFallback(true);
-                    }
-                  }}
-                />
-              ) : (
-                <span className="text-sm font-extrabold text-[#0b1e36]">महासंघ</span>
-              )}
-            </div>
-            <div className="space-y-1.5 min-w-0">
-              <p className="text-xs font-bold text-[#efb24b]">
-                अधिकृत राज्यस्तरीय निमंत्रण · mahasangh.in/it-wing
-              </p>
-              <h1
-                id="it-wing-heading"
-                className="text-xl sm:text-2xl lg:text-[26px] font-extrabold leading-snug text-white [text-wrap:balance]"
-              >
-                केंद्र प्रमुख अधिकारी महासंघ, महाराष्ट्र राज्य — आयटी विभाग
-              </h1>
-            </div>
+          <div className="border-b border-white/15 pb-2.5">
+            <h1
+              id="it-wing-heading"
+              className="text-lg sm:text-xl font-extrabold leading-snug text-white [text-wrap:balance]"
+            >
+              केंद्र प्रमुख अधिकारी महासंघ, महाराष्ट्र राज्य — आयटी विभाग
+            </h1>
           </div>
 
-          <div className="space-y-3 text-sm sm:text-[15px] leading-relaxed text-slate-100">
-            <p className="font-bold text-[#efb24b]">सस्नेह नमस्कार,</p>
+          <div className="space-y-1.5 text-[13px] sm:text-sm leading-relaxed text-slate-100">
+            <p className="font-bold text-[#efb24b]">सप्रेम नमस्कार,</p>
             <p>
-              आपल्या महासंघाची डिजिटल ताकद वाढवण्यासाठी आणि प्रत्येक जिल्ह्यात सोशल मीडियाची भक्कम
-              समांतर (Parallel) यंत्रणा उभी करण्यासाठी <strong className="text-white">'राज्य आयटी टीम'</strong> ची बांधणी सुरू करत आहोत.
+              <strong className="text-white">राज्याध्यक्ष श्री. राजेंद्र खैरनार सर</strong> यांच्या
+              सूचनेनुसार, आपातकालीन परिस्थितीमध्ये संपर्काकरिता राज्यभर एक पर्यायी समांतर (Parallel)
+              यंत्रणा उभारण्यासाठी आणि महासंघाची डिजिटल ताकद वाढविण्यासाठी{' '}
+              <strong className="text-white">&apos;राज्य आयटी टीम&apos;</strong> ची बांधणी सुरू करत आहोत.
             </p>
           </div>
 
-          {/* State President Directive Callout (Hairline All-Around Border) */}
-          <div className="rounded-xl bg-[#132b4c] border border-[#efb24b]/45 p-4 sm:p-5 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#efb24b]">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>राज्याध्यक्षांची विशेष सूचना</span>
-            </div>
-            <p className="text-sm sm:text-[15px] leading-relaxed text-white">
-              <strong>राज्याध्यक्ष श्री. राजेंद्र खैरनार सर</strong> यांच्या सूचनेनुसार आपातकालीन परिस्थितीमध्ये
-              संपर्काकरिता राज्यभर एक पर्यायी समांतर (Parallel) यंत्रणा असावी, या सूचनेनुसार
-              महासंघाच्या राज्य आयटी विभागाचे गठन करण्यात येत आहे.
-            </p>
-          </div>
-
-          {/* Objectives & Important Condition */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl bg-white/5 border border-white/15 p-4 space-y-2.5">
-              <h2 className="text-sm font-extrabold text-[#efb24b]">उद्देश</h2>
-              <ol className="space-y-2 text-sm text-slate-100 leading-relaxed">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-0.5">
+            <div className="rounded-xl bg-white/5 border border-white/15 px-3.5 py-2.5 space-y-1.5">
+              <h2 className="text-xs sm:text-sm font-extrabold text-[#efb24b]">उद्देश</h2>
+              <ol className="space-y-1 text-xs sm:text-[13px] text-slate-100 leading-snug">
                 <li className="flex items-start gap-2">
                   <span className="font-mono text-[#efb24b] font-bold shrink-0">०१.</span>
                   <span>केंद्र प्रमुखांसाठी डिजिटल सुविधा उपलब्ध करून देणे.</span>
@@ -255,30 +219,20 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
               </ol>
             </div>
 
-            <div className="rounded-xl bg-white/5 border border-white/15 p-4 flex flex-col justify-between gap-4">
-              <div className="space-y-1.5">
-                <h2 className="text-sm font-extrabold text-[#efb24b]">महत्त्वाची अट</h2>
-                <p className="text-sm text-slate-100 leading-relaxed">
-                  हा सहभाग पूर्णपणे निःस्वार्थपणे आणि कोणत्याही मोबदल्याशिवाय असेल व दिलेले टास्क
-                  वेळेवर पूर्ण करण्याची तयारी असावी.
-                </p>
+            <div className="rounded-xl bg-white/5 border border-white/15 px-3.5 py-2.5 flex flex-col justify-center space-y-1">
+              <div className="text-sm sm:text-[15px] font-extrabold text-orange-400 tracking-wide">
+                पदमाकर चंद्रकांत शिंदे
               </div>
-
-              <div className="pt-3 border-t border-white/15 space-y-1 text-xs sm:text-sm">
-                <div className="font-bold text-white">
-                  श्री. पदमाकर चंद्रकांत शिंदे
-                </div>
-                <div className="text-slate-300">
-                  आयटी विभाग प्रमुख · केंद्र प्रमुख अधिकारी महासंघ, महाराष्ट्र राज्य
-                </div>
-                <a
-                  href="tel:7219123699"
-                  className="inline-flex items-center gap-1.5 font-mono font-bold text-[#efb24b] hover:text-amber-300 pt-0.5"
-                >
-                  <Phone className="w-3.5 h-3.5 shrink-0" />
-                  <span>7219123699</span>
-                </a>
+              <div className="text-xs sm:text-[13px] text-slate-200 leading-snug">
+                राज्यप्रमुख आयटी सेल, केंद्रप्रमुख व अधिकारी महासंघ, महाराष्ट्र राज्य
               </div>
+              <a
+                href="tel:7219123699"
+                className="inline-flex items-center gap-1.5 font-mono text-xs sm:text-sm font-bold text-[#efb24b] hover:text-amber-300 pt-0.5 w-fit"
+              >
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>7219123699</span>
+              </a>
             </div>
           </div>
         </section>
@@ -365,9 +319,9 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
           <form
             onSubmit={handleSubmit}
             noValidate
-            className="bg-white rounded-2xl border border-[#e7ded1] shadow-sm p-5 sm:p-8 space-y-6"
+            className="bg-white rounded-2xl border border-[#e7ded1] shadow-sm p-5 sm:p-7 space-y-5"
           >
-            <div className="border-b border-slate-100 pb-4">
+            <div className="border-b border-slate-100 pb-3.5">
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0b1e36]">
                 राज्य आयटी टीम सहभाग नोंदणी अर्ज
               </h2>
@@ -663,7 +617,7 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
         <span className="mx-2" aria-hidden="true">
           ·
         </span>
-        <span>https://mahasangh.in/it-wing</span>
+        <span>राज्य आयटी विभाग</span>
       </footer>
     </div>
   );

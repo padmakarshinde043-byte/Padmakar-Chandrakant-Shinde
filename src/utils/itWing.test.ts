@@ -22,6 +22,7 @@ test('IT_WING_36_DISTRICTS contains all 36 Maharashtra districts uniquely includ
 test('IT_WING_SKILLS contains all 6 exact requested technical skills', () => {
   assert.equal(IT_WING_SKILLS.length, 6);
   assert.equal(IT_WING_SKILLS[0], 'सोशल मीडिया कामकाज (Facebook, Instagram, X, YouTube)');
+  assert.equal(IT_WING_SKILLS[3], 'वेब डेव्हलपमेंट');
   assert.equal(IT_WING_SKILLS[5], 'लेखन व मराठी टायपिंग');
 });
 
