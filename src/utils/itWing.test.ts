@@ -32,13 +32,17 @@ test('normalizeItWingMobile10 converts Devanagari numerals and +91 prefix cleanl
   assert.equal(normalizeItWingMobile10('98221-12233'), '9822112233');
 });
 
-test('validateItWingSubmission accepts valid complete submission and optional empty special work', () => {
+test('validateItWingSubmission accepts valid complete submission including optional social media channels', () => {
   const result = validateItWingSubmission({
     fullName: 'श्री. पदमाकर चंद्रकांत शिंदे',
     whatsappMobile: '७२१९१२३६९९',
     district: 'नाशिक',
     talukaAndCenter: 'नाशिक, केंद्र देवळाली',
     skills: [IT_WING_SKILLS[0], IT_WING_SKILLS[3]],
+    facebookFollowers: '२५००',
+    instagramFollowers: '1800',
+    whatsappChannelInfo: 'केंद्रप्रमुख अपडेट्स (१२०० फॉलोअर्स)',
+    youtubeChannelInfo: 'Tech Marathi (3500)',
     specialWorkOrLink: '',
     hasLaptopOrComputer: 'होय',
     consentAgreed: true,
@@ -48,6 +52,10 @@ test('validateItWingSubmission accepts valid complete submission and optional em
   if (result.ok) {
     assert.equal(result.data.whatsappMobile, '7219123699');
     assert.equal(result.data.skills.length, 2);
+    assert.equal(result.data.facebookFollowers, '2500');
+    assert.equal(result.data.instagramFollowers, '1800');
+    assert.equal(result.data.whatsappChannelInfo, 'केंद्रप्रमुख अपडेट्स (1200 फॉलोअर्स)');
+    assert.equal(result.data.youtubeChannelInfo, 'Tech Marathi (3500)');
     assert.equal(result.data.hasLaptopOrComputer, 'होय');
     assert.equal(result.data.consentAgreed, true);
   }
@@ -84,7 +92,7 @@ test('validateItWingSubmission rejects missing required fields, invalid phone, u
   }
 });
 
-test('normalizeItWingList sorts newest first and deduplicates by id, and buildItWingExcelData builds 10 columns', () => {
+test('normalizeItWingList sorts newest first and deduplicates by id, and buildItWingExcelData builds 14 columns', () => {
   const normalized = normalizeItWingList([
     {
       id: 'itw-1',
@@ -106,6 +114,10 @@ test('normalizeItWingList sorts newest first and deduplicates by id, and buildIt
       district: 'नागपूर',
       talukaAndCenter: 'कामठी / केंद्र २',
       skills: [IT_WING_SKILLS[2], IT_WING_SKILLS[4]],
+      facebookFollowers: '4500',
+      instagramFollowers: '2100',
+      whatsappChannelInfo: 'Mahasangh News (900)',
+      youtubeChannelInfo: 'Edu Channel (5000)',
       specialWorkOrLink: 'https://example.com',
       hasLaptopOrComputer: 'होय',
       consentAgreed: true,
@@ -129,12 +141,17 @@ test('normalizeItWingList sorts newest first and deduplicates by id, and buildIt
   assert.equal(normalized.length, 2);
   assert.equal(normalized[0].id, 'itw-2');
   assert.equal(normalized[1].id, 'itw-1');
+  assert.equal(normalized[1].facebookFollowers, '');
 
   const excel = buildItWingExcelData(normalized);
   assert.equal(excel.headerRow.length, IT_WING_EXCEL_HEADERS.length);
+  assert.equal(excel.headerRow.length, 14);
   assert.equal(excel.rows.length, 2);
+  assert.equal(excel.rows[0].length, 14);
   assert.equal(excel.stats.total, 2);
   assert.equal(excel.stats.laptopYesCount, 1);
   assert.equal(excel.stats.districtsCount, 2);
   assert.equal(excel.rows[0][2], '9822222222');
+  assert.equal(excel.rows[0][7], '4500');
+  assert.equal(excel.rows[0][10], 'Edu Channel (5000)');
 });

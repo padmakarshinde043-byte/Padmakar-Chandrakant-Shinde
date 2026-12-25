@@ -944,8 +944,12 @@ export function exportItWingExcel(
     { wch: 16 }, // मोबाईल नंबर (WhatsApp)
     { wch: 18 }, // जिल्हा
     { wch: 24 }, // तालुका व केंद्राचे नाव
-    { wch: 44 }, // तांत्रिक कौशल्ये
-    { wch: 30 }, // विशेष तांत्रिक काम / लिंक
+    { wch: 42 }, // तांत्रिक कौशल्ये
+    { wch: 28 }, // विशेष तांत्रिक काम / लिंक
+    { wch: 16 }, // फेसबुक फॉलोअर्स
+    { wch: 16 }, // इंस्टाग्राम फॉलोअर्स
+    { wch: 28 }, // व्हाट्सअप चॅनेल (नाव व फॉलोअर्स)
+    { wch: 28 }, // युट्यूब चॅनेल (नाव व सबस्क्रायबर्स)
     { wch: 14 }, // लॅपटॉप / संगणक
     { wch: 14 }, // निःस्वार्थ सहमती
     { wch: 14 }, // नोंदणी दिनांक
@@ -985,11 +989,12 @@ export function exportItWingExcel(
     }
   }
 
-  const centeredCols = new Set([0, 2, 7, 8, 9]);
+  const centeredCols = new Set([0, 2, 7, 8, 11, 12, 13]);
+  const wrappedCols = new Set([5, 6, 9, 10]);
   for (let r = 4; r < data.length; r++) {
     const isZebra = r % 2 === 1;
     const bg = isZebra ? 'F8FAFC' : 'FFFFFF';
-    ws['!rows'].push({ hpt: 28 });
+    ws['!rows'].push({ hpt: 30 });
 
     for (let c = 0; c <= lastColIdx; c++) {
       const ref = XLSX.utils.encode_cell({ r, c });
@@ -1000,7 +1005,7 @@ export function exportItWingExcel(
         alignment: {
           horizontal: centeredCols.has(c) ? 'center' : 'left',
           vertical: 'center',
-          wrapText: c === 5 || c === 6,
+          wrapText: wrappedCols.has(c),
         },
         border: THIN_BORDER,
       };

@@ -32,6 +32,10 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
   const [district, setDistrict] = useState('');
   const [talukaAndCenter, setTalukaAndCenter] = useState('');
   const [skills, setSkills] = useState<string[]>([]);
+  const [facebookFollowers, setFacebookFollowers] = useState('');
+  const [instagramFollowers, setInstagramFollowers] = useState('');
+  const [whatsappChannelInfo, setWhatsappChannelInfo] = useState('');
+  const [youtubeChannelInfo, setYoutubeChannelInfo] = useState('');
   const [specialWorkOrLink, setSpecialWorkOrLink] = useState('');
   const [hasLaptopOrComputer, setHasLaptopOrComputer] = useState<LaptopAvailability | ''>('');
   const [consentAgreed, setConsentAgreed] = useState(false);
@@ -64,6 +68,10 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
     setDistrict('');
     setTalukaAndCenter('');
     setSkills([]);
+    setFacebookFollowers('');
+    setInstagramFollowers('');
+    setWhatsappChannelInfo('');
+    setYoutubeChannelInfo('');
     setSpecialWorkOrLink('');
     setHasLaptopOrComputer('');
     setConsentAgreed(false);
@@ -83,6 +91,10 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
       district,
       talukaAndCenter,
       skills,
+      facebookFollowers,
+      instagramFollowers,
+      whatsappChannelInfo,
+      youtubeChannelInfo,
       specialWorkOrLink,
       hasLaptopOrComputer,
       consentAgreed,
@@ -282,6 +294,38 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
                   {submittedRecord.skills.join(' · ')}
                 </dd>
               </div>
+              {submittedRecord.facebookFollowers && (
+                <div className="p-3.5 rounded-xl bg-[#fbf8f2] border border-[#e7ded1]">
+                  <dt className="text-xs font-bold text-slate-500">फेसबुक पेज फॉलोवर्स</dt>
+                  <dd className="font-bold text-[#0b1e36] mt-0.5">
+                    {toEnglishDigits(submittedRecord.facebookFollowers)}
+                  </dd>
+                </div>
+              )}
+              {submittedRecord.instagramFollowers && (
+                <div className="p-3.5 rounded-xl bg-[#fbf8f2] border border-[#e7ded1]">
+                  <dt className="text-xs font-bold text-slate-500">इंस्टाग्राम पेज फॉलोवर्स</dt>
+                  <dd className="font-bold text-[#0b1e36] mt-0.5">
+                    {toEnglishDigits(submittedRecord.instagramFollowers)}
+                  </dd>
+                </div>
+              )}
+              {submittedRecord.whatsappChannelInfo && (
+                <div className="p-3.5 rounded-xl bg-[#fbf8f2] border border-[#e7ded1]">
+                  <dt className="text-xs font-bold text-slate-500">व्हाट्सअप चॅनल व फॉलोवर्स</dt>
+                  <dd className="font-bold text-[#0b1e36] mt-0.5 break-words">
+                    {toEnglishDigits(submittedRecord.whatsappChannelInfo)}
+                  </dd>
+                </div>
+              )}
+              {submittedRecord.youtubeChannelInfo && (
+                <div className="p-3.5 rounded-xl bg-[#fbf8f2] border border-[#e7ded1]">
+                  <dt className="text-xs font-bold text-slate-500">युट्यूब चॅनल व सबस्क्रायबर्स</dt>
+                  <dd className="font-bold text-[#0b1e36] mt-0.5 break-words">
+                    {toEnglishDigits(submittedRecord.youtubeChannelInfo)}
+                  </dd>
+                </div>
+              )}
               <div className="p-3.5 rounded-xl bg-[#fbf8f2] border border-[#e7ded1]">
                 <dt className="text-xs font-bold text-slate-500">लॅपटॉप / संगणक उपलब्धता</dt>
                 <dd className="font-bold text-[#0b1e36] mt-0.5">
@@ -505,13 +549,95 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
               )}
             </fieldset>
 
-            {/* 6. तुमचे एखादे विशेष तांत्रिक काम किंवा अनुभव (ऐच्छिक) */}
+            {/* 6. सोशल मीडिया पेज व चॅनेल माहिती (वापरत असल्यास - ऐच्छिक) */}
+            <div className="space-y-3.5 rounded-xl bg-[#fbf8f2]/70 border border-[#e7ded1] p-4 sm:p-5">
+              <div className="text-sm font-bold text-[#0b1e36]">
+                ६. सोशल मीडिया पेज व चॅनल माहिती{' '}
+                <span className="text-slate-500 font-normal">(वापरत असल्यास - ऐच्छिक)</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="it-wing-fb-followers"
+                    className="block text-xs sm:text-sm font-bold text-[#0b1e36] mb-1.5"
+                  >
+                    फेसबुक वापरत असल्यास आपल्या पेजचे फॉलोवर्स संख्या
+                  </label>
+                  <input
+                    id="it-wing-fb-followers"
+                    type="text"
+                    value={facebookFollowers}
+                    onChange={(e) => setFacebookFollowers(e.target.value)}
+                    placeholder="उदा. 2500"
+                    maxLength={60}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 focus:border-[#193568] focus:outline-none focus:ring-2 focus:ring-[#193568]/25 text-sm font-medium text-[#0b1e36] bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="it-wing-ig-followers"
+                    className="block text-xs sm:text-sm font-bold text-[#0b1e36] mb-1.5"
+                  >
+                    इंस्टाग्राम वापरत असल्यास इंस्टाग्राम पेजचे फॉलोवर संख्या
+                  </label>
+                  <input
+                    id="it-wing-ig-followers"
+                    type="text"
+                    value={instagramFollowers}
+                    onChange={(e) => setInstagramFollowers(e.target.value)}
+                    placeholder="उदा. 1800"
+                    maxLength={60}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 focus:border-[#193568] focus:outline-none focus:ring-2 focus:ring-[#193568]/25 text-sm font-medium text-[#0b1e36] bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="it-wing-wa-channel"
+                    className="block text-xs sm:text-sm font-bold text-[#0b1e36] mb-1.5"
+                  >
+                    व्हाट्सअप चॅनल असल्यास व्हाट्सअप चॅनलचे नाव व फॉलोवर संख्या
+                  </label>
+                  <input
+                    id="it-wing-wa-channel"
+                    type="text"
+                    value={whatsappChannelInfo}
+                    onChange={(e) => setWhatsappChannelInfo(e.target.value)}
+                    placeholder="उदा. शिक्षण अपडेट्स - 3200 फॉलोवर्स"
+                    maxLength={200}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 focus:border-[#193568] focus:outline-none focus:ring-2 focus:ring-[#193568]/25 text-sm font-medium text-[#0b1e36] bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="it-wing-yt-channel"
+                    className="block text-xs sm:text-sm font-bold text-[#0b1e36] mb-1.5"
+                  >
+                    युट्यूब चॅनल असल्यास युट्यूब चॅनलचे नाव व सबस्क्रायबर्स संख्या
+                  </label>
+                  <input
+                    id="it-wing-yt-channel"
+                    type="text"
+                    value={youtubeChannelInfo}
+                    onChange={(e) => setYoutubeChannelInfo(e.target.value)}
+                    placeholder="उदा. शाळा डिजिटल - 5000 सबस्क्रायबर्स"
+                    maxLength={200}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 focus:border-[#193568] focus:outline-none focus:ring-2 focus:ring-[#193568]/25 text-sm font-medium text-[#0b1e36] bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 7. तुमचे एखादे विशेष तांत्रिक काम किंवा अनुभव (ऐच्छिक) */}
             <div>
               <label
                 htmlFor="it-wing-special-work"
                 className="block text-sm font-bold text-[#0b1e36] mb-1.5"
               >
-                ६. तुमचे एखादे विशेष तांत्रिक काम किंवा अनुभव असल्यास थोडक्यात लिहा / लिंक द्या.{' '}
+                ७. तुमचे एखादे विशेष तांत्रिक काम किंवा अनुभव असल्यास थोडक्यात लिहा / लिंक द्या.{' '}
                 <span className="text-slate-500 font-normal">(ऐच्छिक)</span>
               </label>
               <textarea
@@ -525,12 +651,12 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
               />
             </div>
 
-            {/* 7. उपलब्ध साधन: लॅपटॉप / संगणक आहे का? */}
+            {/* 8. उपलब्ध साधन: लॅपटॉप / संगणक आहे का? */}
             <fieldset className="space-y-2.5">
               <legend className="flex items-center gap-2 text-sm font-bold text-[#0b1e36]">
                 <Laptop className="w-4 h-4 text-[#193568] shrink-0" />
                 <span>
-                  ७. उपलब्ध साधन: लॅपटॉप / संगणक आहे का? <span className="text-rose-600">*</span>
+                  ८. उपलब्ध साधन: लॅपटॉप / संगणक आहे का? <span className="text-rose-600">*</span>
                 </span>
               </legend>
               <div className="grid grid-cols-2 gap-3 max-w-md">
@@ -569,10 +695,10 @@ export const ItWingFormTab: React.FC<ItWingFormTabProps> = ({ onGoHome }) => {
               )}
             </fieldset>
 
-            {/* 8. सहमती */}
+            {/* 9. सहमती */}
             <div className="rounded-xl bg-[#fbf8f2] border border-[#e7ded1] p-4 space-y-2">
               <div className="text-sm font-bold text-[#0b1e36]">
-                ८. सहमती <span className="text-rose-600">*</span>
+                ९. सहमती <span className="text-rose-600">*</span>
               </div>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input

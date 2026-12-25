@@ -65,6 +65,10 @@ export interface ItWingSubmissionInput {
   district?: unknown;
   talukaAndCenter?: unknown;
   skills?: unknown;
+  facebookFollowers?: unknown;
+  instagramFollowers?: unknown;
+  whatsappChannelInfo?: unknown;
+  youtubeChannelInfo?: unknown;
   specialWorkOrLink?: unknown;
   hasLaptopOrComputer?: unknown;
   consentAgreed?: unknown;
@@ -76,6 +80,10 @@ export interface CleanItWingPayload {
   district: string;
   talukaAndCenter: string;
   skills: string[];
+  facebookFollowers: string;
+  instagramFollowers: string;
+  whatsappChannelInfo: string;
+  youtubeChannelInfo: string;
   specialWorkOrLink: string;
   hasLaptopOrComputer: LaptopAvailability;
   consentAgreed: true;
@@ -93,6 +101,10 @@ export type ItWingFieldName =
   | 'district'
   | 'talukaAndCenter'
   | 'skills'
+  | 'facebookFollowers'
+  | 'instagramFollowers'
+  | 'whatsappChannelInfo'
+  | 'youtubeChannelInfo'
   | 'specialWorkOrLink'
   | 'hasLaptopOrComputer'
   | 'consentAgreed';
@@ -185,6 +197,10 @@ export function validateItWingSubmission(
     fieldErrors.skills = 'कृपया किमान एक तांत्रिक कौशल्य निवडा.';
   }
 
+  const facebookFollowers = toAsciiDigitsItWing(cleanItWingText(input.facebookFollowers, 60));
+  const instagramFollowers = toAsciiDigitsItWing(cleanItWingText(input.instagramFollowers, 60));
+  const whatsappChannelInfo = toAsciiDigitsItWing(cleanItWingText(input.whatsappChannelInfo, 200));
+  const youtubeChannelInfo = toAsciiDigitsItWing(cleanItWingText(input.youtubeChannelInfo, 200));
   const specialWorkOrLink = cleanItWingMultilineText(input.specialWorkOrLink, 600);
 
   const laptopRaw = cleanItWingText(input.hasLaptopOrComputer, 20);
@@ -223,6 +239,10 @@ export function validateItWingSubmission(
       district,
       talukaAndCenter,
       skills,
+      facebookFollowers,
+      instagramFollowers,
+      whatsappChannelInfo,
+      youtubeChannelInfo,
       specialWorkOrLink,
       hasLaptopOrComputer,
       consentAgreed: true,
@@ -243,6 +263,10 @@ export function normalizeItWingRecord(raw: unknown): ItWingRegistration | null {
   const skills = Array.isArray(obj.skills)
     ? Array.from(new Set(obj.skills.map((s) => cleanItWingText(s, 140)).filter(Boolean)))
     : [];
+  const facebookFollowers = toAsciiDigitsItWing(cleanItWingText(obj.facebookFollowers, 60));
+  const instagramFollowers = toAsciiDigitsItWing(cleanItWingText(obj.instagramFollowers, 60));
+  const whatsappChannelInfo = toAsciiDigitsItWing(cleanItWingText(obj.whatsappChannelInfo, 200));
+  const youtubeChannelInfo = toAsciiDigitsItWing(cleanItWingText(obj.youtubeChannelInfo, 200));
   const specialWorkOrLink = cleanItWingMultilineText(obj.specialWorkOrLink, 600);
   const hasLaptopOrComputer: LaptopAvailability =
     cleanItWingText(obj.hasLaptopOrComputer, 20) === 'होय' ? 'होय' : 'नाही';
@@ -256,6 +280,10 @@ export function normalizeItWingRecord(raw: unknown): ItWingRegistration | null {
     district,
     talukaAndCenter,
     skills,
+    facebookFollowers,
+    instagramFollowers,
+    whatsappChannelInfo,
+    youtubeChannelInfo,
     specialWorkOrLink,
     hasLaptopOrComputer,
     consentAgreed: true,
@@ -291,6 +319,10 @@ export const IT_WING_EXCEL_HEADERS = [
   'तालुका व केंद्राचे नाव',
   'तांत्रिक कौशल्ये',
   'विशेष तांत्रिक काम / लिंक',
+  'फेसबुक फॉलोअर्स',
+  'इंस्टाग्राम फॉलोअर्स',
+  'व्हाट्सअप चॅनेल (नाव व फॉलोअर्स)',
+  'युट्यूब चॅनेल (नाव व सबस्क्रायबर्स)',
   'लॅपटॉप / संगणक',
   'निःस्वार्थ सहमती',
   'नोंदणी दिनांक',
@@ -337,6 +369,10 @@ export function buildItWingExcelData(
       item.talukaAndCenter || '-',
       item.skills.length > 0 ? item.skills.join(' | ') : '-',
       item.specialWorkOrLink || '-',
+      item.facebookFollowers || '-',
+      item.instagramFollowers || '-',
+      item.whatsappChannelInfo || '-',
+      item.youtubeChannelInfo || '-',
       item.hasLaptopOrComputer,
       item.consentAgreed ? 'सहमत आहे' : 'नाही',
       formatItWingDateIn(item.createdAt),

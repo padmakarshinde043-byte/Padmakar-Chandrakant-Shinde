@@ -85,6 +85,10 @@ export const AdminItWingPanel: React.FC<AdminItWingPanelProps> = ({ onOpenDirect
         item.district,
         item.talukaAndCenter,
         item.specialWorkOrLink,
+        item.facebookFollowers,
+        item.instagramFollowers,
+        item.whatsappChannelInfo,
+        item.youtubeChannelInfo,
         ...item.skills,
       ]
         .join(' ')
@@ -344,7 +348,7 @@ export const AdminItWingPanel: React.FC<AdminItWingPanelProps> = ({ onOpenDirect
                   <th className="py-3 px-3 font-bold">नाव व जिल्हा</th>
                   <th className="py-3 px-3 font-bold whitespace-nowrap">WhatsApp नंबर</th>
                   <th className="py-3 px-3 font-bold">तालुका व केंद्र</th>
-                  <th className="py-3 px-3 font-bold">तांत्रिक कौशल्ये व विशेष काम</th>
+                  <th className="py-3 px-3 font-bold">तांत्रिक कौशल्ये, सोशल मीडिया व विशेष काम</th>
                   <th className="py-3 px-3 font-bold whitespace-nowrap">लॅपटॉप</th>
                   <th className="py-3 px-3 font-bold whitespace-nowrap">दिनांक</th>
                   <th className="py-3 px-3 font-bold text-center whitespace-nowrap">कृती</th>
@@ -366,10 +370,27 @@ export const AdminItWingPanel: React.FC<AdminItWingPanelProps> = ({ onOpenDirect
                     <td className="py-3 px-3 text-slate-700 max-w-[180px]">
                       {item.talukaAndCenter}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 max-w-[280px] space-y-1">
+                    <td className="py-3 px-3 text-slate-700 max-w-[300px] space-y-1">
                       <div className="font-medium text-[#0b1e36] leading-snug">
                         {item.skills.join(' · ')}
                       </div>
+                      {(item.facebookFollowers || item.instagramFollowers) && (
+                        <div className="text-[11px] text-[#193568] font-semibold break-words">
+                          {item.facebookFollowers && `FB फॉलोवर्स: ${toEnglishDigits(item.facebookFollowers)}`}
+                          {item.facebookFollowers && item.instagramFollowers ? ' · ' : ''}
+                          {item.instagramFollowers && `IG फॉलोवर्स: ${toEnglishDigits(item.instagramFollowers)}`}
+                        </div>
+                      )}
+                      {item.whatsappChannelInfo && (
+                        <div className="text-[11px] text-emerald-800 font-medium break-words">
+                          WhatsApp चॅनल: {toEnglishDigits(item.whatsappChannelInfo)}
+                        </div>
+                      )}
+                      {item.youtubeChannelInfo && (
+                        <div className="text-[11px] text-rose-800 font-medium break-words">
+                          YouTube चॅनल: {toEnglishDigits(item.youtubeChannelInfo)}
+                        </div>
+                      )}
                       {item.specialWorkOrLink && (
                         <div className="text-[11px] text-slate-600 break-words">
                           विशेष काम: {item.specialWorkOrLink}
@@ -450,6 +471,26 @@ export const AdminItWingPanel: React.FC<AdminItWingPanelProps> = ({ onOpenDirect
                 <div className="text-[#0b1e36] font-medium leading-relaxed">
                   कौशल्ये: {item.skills.join(' · ')}
                 </div>
+
+                {(item.facebookFollowers || item.instagramFollowers) && (
+                  <div className="text-[#193568] font-semibold break-words">
+                    {item.facebookFollowers && `FB फॉलोवर्स: ${toEnglishDigits(item.facebookFollowers)}`}
+                    {item.facebookFollowers && item.instagramFollowers ? ' · ' : ''}
+                    {item.instagramFollowers && `IG फॉलोवर्स: ${toEnglishDigits(item.instagramFollowers)}`}
+                  </div>
+                )}
+
+                {item.whatsappChannelInfo && (
+                  <div className="text-emerald-800 font-medium break-words">
+                    WhatsApp चॅनल: {toEnglishDigits(item.whatsappChannelInfo)}
+                  </div>
+                )}
+
+                {item.youtubeChannelInfo && (
+                  <div className="text-rose-800 font-medium break-words">
+                    YouTube चॅनल: {toEnglishDigits(item.youtubeChannelInfo)}
+                  </div>
+                )}
 
                 {item.specialWorkOrLink && (
                   <div className="text-slate-600 break-words">
