@@ -7827,7 +7827,7 @@ async function startServer() {
           const jsonText = fs.readFileSync(p, 'utf8');
           res.status(200);
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Cache-Control', 'public, max-age=300');
+          res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
           return res.send(jsonText);
         } catch {
           // try next candidate

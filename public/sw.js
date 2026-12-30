@@ -1,12 +1,14 @@
-const SHELL_CACHE = 'mahasangh-shell-v36';
-const ASSET_CACHE = 'mahasangh-assets-v36';
-const MEDIA_CACHE = 'mahasangh-media-v36';
+const SHELL_CACHE = 'mahasangh-shell-v37';
+const ASSET_CACHE = 'mahasangh-assets-v37';
+const MEDIA_CACHE = 'mahasangh-media-v37';
 const ACTIVE_CACHES = [SHELL_CACHE, ASSET_CACHE, MEDIA_CACHE];
 
 const MAX_ASSET_ENTRIES = 50;
 const MAX_MEDIA_ENTRIES = 90;
+const NAV_NETWORK_TIMEOUT_MS = 900;
 
 const CORE_SHELL_ASSETS = [
+  '/',
   '/offline.html',
   '/logo-opt.webp',
   '/logo.png',
@@ -124,24 +126,64 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML page navigations: Network-First so updates appear immediately, falling back to attractive Mahasangh offline.html
+  // HTML page navigations: Fast Network-First (max 900ms) -> instant cached App Shell fallback on slow mobile networks, refreshing cache in background
   if (event.request.mode === 'navigate' || (event.request.headers.get('accept') || '').includes('text/html')) {
+    const networkFetch = fetch(event.request).then((networkResponse) => {
+      if (networkResponse && networkResponse.status === 200) {
+        const contentType = networkResponse.headers.get('content-type') || '';
+        if (contentType.includes('text/html')) {
+          const responseClone = networkResponse.clone();
+          caches.open(SHELL_CACHE).then((cache) => {
+            cache.put('/index.html', responseClone);
+          });
+        }
+      }
+      return networkResponse;
+    });
+
+    event.waitUntil(networkFetch.catch(() => {}));
+
     event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(SHELL_CACHE).then((cache) => {
-              cache.put('/index.html', responseClone);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() =>
-          caches
-            .match('/offline.html')
-            .then((offlinePage) => offlinePage || caches.match('/index.html'))
+      caches
+        .open(SHELL_CACHE)
+        .then((cache) =>
+          cache.match('/index.html').then((cached) => cached || cache.match('/'))
         )
+        .then((cachedShell) => {
+          if (!cachedShell) {
+            return networkFetch.catch(() =>
+              caches.match('/offline.html').then((offlinePage) => offlinePage || new Response('Offline', { status: 503 }))
+            );
+          }
+
+          return new Promise((resolve) => {
+            let settled = false;
+            const timerId = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                resolve(cachedShell);
+              }
+            }, NAV_NETWORK_TIMEOUT_MS);
+
+            networkFetch
+              .then((networkResponse) => {
+                clearTimeout(timerId);
+                if (!settled) {
+                  settled = true;
+                  resolve(networkResponse);
+                }
+              })
+              .catch(() => {
+                clearTimeout(timerId);
+                if (!settled) {
+                  settled = true;
+                  caches
+                    .match('/offline.html')
+                    .then((offlinePage) => resolve(offlinePage || cachedShell));
+                }
+              });
+          });
+        })
     );
     return;
   }
