@@ -8,6 +8,7 @@ import { ORG_DETAILS, NewsItem, LatestBannerItem } from '../data/mahasanghData';
 import { toEnglishDigits } from '../utils/formatters';
 import { AnimatedCounter } from '../utils/animations';
 import { optimizeCloudinaryImageUrl } from '../utils/imageOptimize';
+import { AndroidAppLink } from './AndroidAppLink';
 
 interface HomeTabProps {
   setCurrentTab: (tab: string) => void;
@@ -255,6 +256,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               <span>बातम्या पहा</span>
               <ArrowRight className="w-4 h-4 text-amber-300" />
             </button>
+
+            <AndroidAppLink variant="home-cta" />
           </div>
         </div>
       </section>

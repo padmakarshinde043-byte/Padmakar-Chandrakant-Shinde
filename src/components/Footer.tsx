@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Eye, Users } from 'lucide-react';
+import { Eye, Phone, Users } from 'lucide-react';
 import { ORG_DETAILS } from '../data/mahasanghData';
 import { getVisitorCountsOncePerSession, getTodayISTString, getMsUntilNextISTMidnight, VisitorStats } from '../firebase';
+import { AndroidAppLink } from './AndroidAppLink';
 
 interface FooterProps {
   setCurrentTab?: (tab: string) => void;
@@ -182,17 +183,30 @@ export const Footer: React.FC<FooterProps> = ({ setCurrentTab }) => {
           © 2026 {ORG_DETAILS.name}. सर्व हक्क राखीव.
         </div>
 
-        {/* Technical Assistance & Web Creation Credit (Hidden Super Admin trigger: 7 rapid clicks or 3s hold) */}
-        <div
-          onClick={handleCreditClick}
-          onPointerDown={handleCreditPointerDown}
-          onPointerUp={handleCreditPointerCancel}
-          onPointerLeave={handleCreditPointerCancel}
-          onPointerCancel={handleCreditPointerCancel}
-          onContextMenu={(e) => e.preventDefault()}
-          className="text-center text-slate-300 text-[11px] sm:text-xs font-medium select-none touch-manipulation"
-        >
-          तांत्रिक सहाय्य व वेब निर्मिती: <span className="text-amber-300 font-semibold">श्री. पदमाकर चंद्रकांत शिंदे</span>
+        {/* Technical Assistance Credit (Hidden Super Admin trigger: 7 rapid clicks or 3s hold) */}
+        <div className="text-center text-slate-300 text-[11px] sm:text-xs font-medium flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
+          <span
+            onClick={handleCreditClick}
+            onPointerDown={handleCreditPointerDown}
+            onPointerUp={handleCreditPointerCancel}
+            onPointerLeave={handleCreditPointerCancel}
+            onPointerCancel={handleCreditPointerCancel}
+            onContextMenu={(e) => e.preventDefault()}
+            className="select-none touch-manipulation"
+          >
+            तांत्रिक सहाय्य:{' '}
+            <span className="text-amber-300 font-semibold">श्री. पदमाकर चंद्रकांत शिंदे</span>
+          </span>
+          <span className="text-slate-500" aria-hidden="true">
+            ·
+          </span>
+          <a
+            href="tel:7219123699"
+            className="inline-flex items-center gap-1 font-mono font-bold text-amber-200 hover:text-white transition-colors"
+          >
+            <Phone className="w-3 h-3 shrink-0" />
+            <span>7219123699</span>
+          </a>
         </div>
 
         {/* Minimal High-Efficiency Zero-Quota Visitor Counter */}
@@ -222,18 +236,21 @@ export const Footer: React.FC<FooterProps> = ({ setCurrentTab }) => {
         <p className="text-center md:text-left">
           <strong className="text-amber-300">Disclaimer:</strong> हे संकेतस्थळ/ॲप कोणत्याही शासकीय संस्थेचे किंवा महाराष्ट्र शासनाचे प्रतिनिधित्व करत नसून हे नोंदणीकृत कर्मचारी संघटनेचे माहिती पोर्टल आहे.
         </p>
-        {setCurrentTab && (
-          <button
-            type="button"
-            onClick={() => {
-              setCurrentTab('privacy');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="text-white hover:text-amber-200 underline font-semibold cursor-pointer shrink-0"
-          >
-            Privacy &amp; Disclaimer Policy
-          </button>
-        )}
+        <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">
+          <AndroidAppLink variant="footer" />
+          {setCurrentTab && (
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentTab('privacy');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="text-white hover:text-amber-200 underline font-semibold cursor-pointer shrink-0"
+            >
+              Privacy &amp; Disclaimer Policy
+            </button>
+          )}
+        </div>
       </div>
     </footer>
   );

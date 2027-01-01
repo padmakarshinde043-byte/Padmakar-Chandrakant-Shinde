@@ -445,14 +445,26 @@ export const ContactTab: React.FC<ContactTabProps> = ({ onSaveContact }) => {
                     </div>
                   </div>
 
-                  <div className="pt-2.5 border-t border-white/10 flex items-center gap-2 flex-wrap">
-                    <span className="text-slate-400 text-sm sm:text-base font-semibold">संपर्क ईमेल :</span>
-                    <a
-                      href="mailto:contact@mahasangh.in"
-                      className="text-amber-300 hover:text-white font-mono font-bold text-base sm:text-lg tracking-wide break-all"
-                    >
-                      contact@mahasangh.in
-                    </a>
+                  <div className="pt-2.5 border-t border-white/10 space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-slate-400 text-sm sm:text-base font-semibold min-w-[92px]">मोबाईल क्र. :</span>
+                      <a
+                        href="tel:7219123699"
+                        className="inline-flex items-center gap-1.5 text-amber-300 hover:text-white font-mono font-bold text-base sm:text-lg tracking-wide"
+                      >
+                        <Phone className="w-4 h-4 shrink-0" />
+                        <span>7219123699</span>
+                      </a>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-slate-400 text-sm sm:text-base font-semibold min-w-[92px]">संपर्क ईमेल :</span>
+                      <a
+                        href="mailto:contact@mahasangh.in"
+                        className="text-amber-300 hover:text-white font-mono font-bold text-base sm:text-lg tracking-wide break-all"
+                      >
+                        contact@mahasangh.in
+                      </a>
+                    </div>
                   </div>
                 </div>
               </div>
